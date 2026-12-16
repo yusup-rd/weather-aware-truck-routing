@@ -84,8 +84,8 @@ Avoid creating empty or speculative folders. Keep trip-domain behavior with the 
 ## Privacy, licenses, and deployment
 
 - Do not add user accounts, saved routes, trip history, or persistence. Avoid logging submitted origins, destinations, and payload weight.
-- Keep HERE credentials server-side. Restrict CORS, set production Django settings correctly, and use HTTPS.
-- Keep provider attribution and license notices required by HERE, weather, map tiles, and project dependencies. Show basemap attribution in the map control.
+- Keep TomTom credentials server-side. Restrict CORS, set production Django settings correctly, and use HTTPS.
+- Keep provider attribution and license notices required by TomTom, weather, map tiles, and project dependencies. Show basemap attribution in the map control.
 - Render Free services can sleep and have ephemeral local files; the application must not depend on local persistent storage. Do not add keep-alive pingers.
 - Surface upstream provider errors clearly and keep credentials out of client code, logs, and committed files.
 

@@ -14,10 +14,11 @@ flowchart LR
   Web --> API[Django REST API]
   Web --> Map[MapLibre GL JS]
   Map --> Tiles[OpenFreeMap vector tiles]
-  API --> Here[HERE Routing API v8\ntruck + alternatives]
+  API --> Search[TomTom Places Search]
+  API --> TomTom[TomTom Routing API v1\ntruck + alternatives]
   API --> Meteo[Open-Meteo Forecast API]
   API --> Logic[Checkpoint, risk, ranking]
-  Here --> Logic
+  TomTom --> Logic
   Meteo --> Logic
   Logic --> API
 ```
@@ -39,26 +40,28 @@ flowchart LR
 ```text
 api/
   config/                 # settings, urls, WSGI
-  routing/                # request validation, HERE client, route normalization
+  routing/                # request validation, TomTom client, route normalization
   weather/                # Open-Meteo client, normalization
   assessment/             # checkpointing, risk, aggregation, recommendation
 ```
 
-- One endpoint, e.g. `POST /api/v1/route-assessments`, accepts coordinates for both endpoints, departure time with timezone, load weight in pounds, and checkpoint interval (10, 25, or 50 miles). The browser may use a geocoder for entry, but provider credentials and routing/weather calls stay on the backend.
+- One endpoint, e.g. `POST /api/v1/route-assessments`, accepts coordinates for both endpoints, departure time with timezone, load weight in pounds, and checkpoint interval (10, 25, or 50 miles). The frontend uses a backend-proxied place search for origin and destination selection; provider credentials and routing/weather calls stay on the backend.
 - Return a versioned, provider-neutral JSON response: normalized inputs; generated timestamp; forecast/source metadata; route IDs, geometry, distance, duration and ETA; checkpoints with along-route distance, coordinate, estimated arrival time, weather values, units, per-condition levels, final level, and covered distance; per-route risk aggregates; ranked recommendation and any limitations.
 - Validate finite coordinate ranges, timezone-aware departure, positive sensible load weight, and allowed intervals. Reject malformed requests with actionable 4xx responses. Normalize upstream timeout, throttling, no-route, malformed-response, and forecast-coverage failures into stable API errors; do not return provider secrets or raw exception traces.
 - Use short bounded HTTP timeouts, small retry policy only for safe transient provider reads (not repeated blindly on quota/auth errors), and request-scoped caching/deduplication where it materially cuts repeated weather calls. Do not add persistent cache infrastructure. Never log credentials.
-- Secrets (`HERE_API_KEY`) live in Render environment configuration and local ignored `.env`; never in Vite variables or browser bundles. Configure CORS for the deployed Vercel origin and local development. Use Django `DEBUG=False`, explicit `ALLOWED_HOSTS`, and HTTPS production settings.
+- Secrets (`TOMTOM_API_KEY`) live in Render environment configuration and local ignored `.env`; never in Vite variables or browser bundles. Configure CORS for the deployed Vercel origin and local development. Use Django `DEBUG=False`, explicit `ALLOWED_HOSTS`, and HTTPS production settings.
 
 ## Provider decisions
 
-### Routing: HERE Routing API v8
+### Routing and search: TomTom
 
-Recommended for this scope. Its official API supports `transportMode=truck`, truck parameters including gross/current weight, flexible polyline geometry, route summaries, and an `alternatives` count from 0 to 6. Request `alternatives=2` to seek three total routes and request polyline plus summary/duration. Alternatives are not guaranteed: return the number actually supplied, label the shortfall clearly, and never fabricate routes. Use the user's load weight for the relevant HERE truck weight fields only when doing so matches the provider's definition; load payload is not necessarily the truck's gross vehicle weight, so do not claim regulatory vehicle compliance from payload alone. The application's load rules still use the entered payload weight.
+Use the TomTom Maps Routing API v1 Calculate Route endpoint with `travelMode=truck`, `maxAlternatives=2`, `routeRepresentation=polyline`, and the requested departure time. Normalize route points, summary distance, and travel duration. Alternatives are not guaranteed: return the actual count and never fabricate routes. Use the v1 endpoint for truck mode; verify any future API migration preserves truck support.
 
-Keep routing behind a small provider adapter. Request truck mode, route geometry, summaries, and two alternatives. Send the entered load as a HERE truck weight parameter only if its meaning matches the provider's parameter definition; payload weight must still be used separately for the application's load rules.
+Keep routing behind a small provider adapter. TomTom's `vehicleWeight` is vehicle weight in kilograms, while the form supplies payload in pounds. Do not send payload as gross vehicle weight. Use payload for the application's load rules and do not claim full vehicle clearance or regulatory compliance without vehicle dimensions and gross weight.
 
-References: [truck routing](https://docs.here.com/routing/docs/routing-v8-truck-routing), [alternatives](https://docs.here.com/routing/docs/routing-v8-get-alternative-routes), [calculate routes reference](https://docs.here.com/routing/reference/routing-api-v8-calculateroutes).
+Use TomTom Places Search for location suggestions and resolve the selected result to coordinates through a backend endpoint. Geocoding API can be used for explicit address lookup if needed; reverse geocoding is only needed if map-click selection is introduced within scope. Keep credentials on the server.
+
+References: [Calculate Route](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route), [search API selection](https://docs.tomtom.com/search-api/documentation/product-information/choosing-a-search-api), [pricing](https://docs.tomtom.com/pricing).
 
 ### Weather: Open-Meteo Forecast API
 
@@ -80,10 +83,10 @@ References: [MapLibre heatmap layer example](https://maplibre.org/maplibre-gl-js
 
 ## Data flow
 
-1. Driver enters the four requested values. Resolve origin and destination to coordinates with HERE Geocoding & Search when the form is submitted.
+1. Driver enters the four requested values. Resolve origin and destination to coordinates using the backend-proxied TomTom Places Search results.
 2. Frontend submits normalized coordinates, ISO-8601 timezone-aware departure, payload pounds, and selected 10/25/50-mile checkpoint spacing.
-3. Django validates inputs and calls HERE once for the primary truck route plus two alternatives. Normalize each route geometry to WGS84 coordinates and duration/distance. If upstream returns fewer than three alternatives, retain the available routes and disclose the count.
-4. For each route, create checkpoints at the chosen cumulative route-distance interval, always including origin/destination endpoints. Interpolate each checkpoint coordinate along the route shape by cumulative distance (great-circle segment length). Estimate checkpoint arrival as departure plus route elapsed-time interpolation. Use HERE section/route duration; absent per-segment timing, interpolate cumulative duration by cumulative distance and mark the estimate as an estimate.
+3. Django validates inputs and calls TomTom once for the primary truck route plus two alternatives. Normalize each route geometry to WGS84 coordinates and duration/distance. If upstream returns fewer than three alternatives, retain the available routes and disclose the count.
+4. For each route, create checkpoints at the chosen cumulative route-distance interval, always including origin/destination endpoints. Interpolate each checkpoint coordinate along the route shape by cumulative distance (great-circle segment length). Estimate checkpoint arrival as departure plus route elapsed-time interpolation. Use TomTom route duration; absent per-segment timing, interpolate cumulative duration by cumulative distance and mark the estimate as an estimate.
 5. Fetch weather for checkpoint coordinates and relevant ETA hours. Match each ETA to the nearest available hourly value (maximum tolerance one half-hour); if coverage or matching fails, mark unknown and do not classify missing data as Low. Retain the weather timestamp used.
 6. Apply per-condition threshold levels, then load modifiers. Checkpoints receive the worst level across wind, rain, and snow after load adjustment. Calculate distance-weighted route aggregates using checkpoint coverage intervals (Voronoi/midpoint boundaries along route), so checkpoint severity represents miles rather than being counted as a point.
 7. Rank route results deterministically on the server and return normalized geometry, checkpoints, aggregates, provenance, coverage, and recommendation explanation. Frontend renders the exact response and selected forecast hour without reimplementing risk logic.
@@ -114,14 +117,14 @@ Unknown weather must be visible and excluded from Low classification. A route wi
 
 - Frontend: deploy the static Vite app from `client/` to Vercel and set `VITE_API_BASE_URL` to the deployed API URL.
 - Backend: deploy the Django WSGI app from `api/` to Render with the pinned Python dependencies and Gunicorn. The free instance sleeps after idle periods, so show a clear loading state while the service starts.
-- External services: HERE Freemium for truck routing/geocoding, Open-Meteo Forecast API for weather, and OpenFreeMap for basemap tiles.
+- External services: TomTom Freemium for truck routing and place search, Open-Meteo Forecast API for weather, and OpenFreeMap for basemap tiles.
 - Persistence: no database is needed. Keep the API stateless and do not rely on local files between requests or deploys.
 
 Hosting references: [Render free services and limitations](https://render.com/docs/free), [Vercel Hobby plan](https://vercel.com/docs/plans/hobby).
 
 ## Security, privacy, and resilience
 
-- Keep HERE credentials server-side. Restrict CORS to known origins; configure HTTPS, allowed hosts, and production secrets. Do not commit credentials or include them in logs, screenshots, example files, or API responses.
+- Keep TomTom credentials server-side. Restrict CORS to known origins; configure HTTPS, allowed hosts, and production secrets. Do not commit credentials or include them in logs, screenshots, example files, or API responses.
 - The application does not need accounts or storage. Avoid retaining submitted places/weight after the request; do not log full request payloads.
 - Enforce upstream and incoming request timeouts, input size/point-count caps, provider response validation, and graceful failure states.
 - Keep the UI honest about forecast issue time, route ETA estimation, unavailable hours, and provider limitations. Do not imply weather is real-time or that routing guarantees legal/physical clearance beyond the actual parameters sent.

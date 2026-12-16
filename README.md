@@ -19,7 +19,7 @@ npm --prefix client run dev
 
 The Vite client is available at `http://localhost:5173`.
 
-For local configuration, copy `client/.env.example` to `client/.env.local`. The client only needs `VITE_API_BASE_URL`; Vite loads this file automatically. Do not add HERE or other provider credentials to the client environment.
+For local configuration, copy `client/.env.example` to `client/.env.local`. The client only needs `VITE_API_BASE_URL`; Vite loads this file automatically. Do not add TomTom or other provider credentials to the client environment.
 
 ## API
 
@@ -32,7 +32,7 @@ python -m pip install -r api/requirements.txt
 Copy-Item api/.env.example api/.env
 ```
 
-Fill `HERE_API_KEY` in `api/.env` for HERE Routing and Geocoding & Search. `python-dotenv` loads `api/.env` for local development; environment variables set by Render take precedence in deployment. Open-Meteo's public forecast endpoint and OpenFreeMap tiles do not require keys. Keep `DJANGO_DEBUG=true` locally (the local-only development key is used when no secret is supplied), then start Django:
+Fill `TOMTOM_API_KEY` in `api/.env` for TomTom Routing and Places Search. `python-dotenv` loads `api/.env` for local development; environment variables set by Render take precedence in deployment. Open-Meteo's public forecast endpoint and OpenFreeMap tiles do not require keys. Keep `DJANGO_DEBUG=true` locally (the local-only development key is used when no secret is supplied), then start Django:
 
 ```powershell
 python api/manage.py runserver
@@ -40,6 +40,6 @@ python api/manage.py runserver
 
 The initial API scaffold exposes `GET http://localhost:8000/api/v1/health/`. Keep actual secrets in the ignored `.env` files; commit only the example templates.
 
-For Render, install `api/requirements-render.txt`, set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `HERE_API_KEY`, leave `DJANGO_DEBUG=false`, and run `gunicorn config.wsgi:application` with the service root set to `api/`. For Vercel, set `VITE_API_BASE_URL` to the deployed Render API URL.
+For Render, install `api/requirements-render.txt`, set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `TOMTOM_API_KEY`, leave `DJANGO_DEBUG=false`, and run `gunicorn config.wsgi:application` with the service root set to `api/`. For Vercel, set `VITE_API_BASE_URL` to the deployed Render API URL.
 
 See [PLAN.md](PLAN.md) and [ARCHITECTURE.md](ARCHITECTURE.md) for product scope and system design.

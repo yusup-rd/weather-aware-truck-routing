@@ -9,7 +9,7 @@ The application accepts origin, destination, departure date/time, and load weigh
 ## Scope decisions
 
 - Treat 10, 25, and 50 miles as supported checkpoint interval choices; make the interval a compact control so the user can choose the density without adding a separate feature.
-- Use HERE Routing API v8 for truck routing and ask for two alternatives beyond the primary route. Three is a target, not a guarantee; show fewer returned routes honestly.
+- Use TomTom Maps Routing API v1 for truck routing and ask for two alternatives beyond the primary route. Three is a target, not a guarantee; show fewer returned routes honestly.
 - Use Open-Meteo's hourly wind, rain, and snowfall fields. Convert to the required units and explicitly show weather timestamp and missing coverage.
 - Use MapLibre GL JS for rendering and its built-in heatmap layer; use OpenFreeMap as an independently sourced basemap and keep attribution visible.
 - Use React + TypeScript + Vite + Tailwind CSS 4 under `client/`, managed with npm. Keep Python dependencies separate under `api/`. Use TanStack Query for API data, and Zustand only for small ephemeral UI state.
@@ -21,7 +21,7 @@ The application accepts origin, destination, departure date/time, and load weigh
 ### Phase 1 — Contracts and domain logic
 
 1. Define request/response types and stable error shapes before coupling UI to provider payloads.
-2. Normalize HERE routes and Open-Meteo weather into provider-neutral internal objects. Preserve units and timestamps.
+2. Normalize TomTom routes and Open-Meteo weather into provider-neutral internal objects. Preserve units and timestamps.
 3. Implement cumulative-distance checkpoints at configurable 10/25/50-mile spacing, including endpoints, with coordinate interpolation along each route geometry.
 4. Estimate ETA at each checkpoint from route travel duration. Use section timing if reliably available; otherwise distance-proportional interpolation and identify ETA as estimated.
 5. Implement threshold classification and strict load modifiers server-side. Calculate coverage intervals and mile-weighted metrics, then deterministic route ranking.
@@ -30,7 +30,7 @@ The application accepts origin, destination, departure date/time, and load weigh
 ### Phase 2 — Provider orchestration API
 
 1. Build the route-assessment endpoint and input validation.
-2. Call HERE for truck mode, route geometry, summaries, duration, and two alternatives. Pass the entered payload through a HERE truck weight parameter only when the parameter semantics match; always use payload weight for the application's load rules.
+2. Call TomTom with truck mode, route geometry, summaries, departure time, and two alternatives. Resolve locations through backend-proxied Places Search. Keep payload weight for the application's load rules; TomTom vehicleWeight requires gross vehicle weight in kilograms.
 3. Fetch weather in batched coordinate requests or bounded chunks and align hourly observations to estimated checkpoint arrivals.
 4. Apply short timeouts, bounded transient retries, deduplication, and useful normalization of provider throttling, authorization, timeout, malformed data, no-route, and forecast-range errors.
 5. Return the complete calculation in one response so frontend and backend cannot disagree on risk or recommendation logic.
@@ -75,7 +75,7 @@ The application accepts origin, destination, departure date/time, and load weigh
 | Risk/ambiguity | Plan |
 |---|---|
 | Alternatives are not guaranteed | Ask for two alternatives; return actual count without fabricating routes. |
-| User provides payload, while HERE truck routing weight attributes may mean gross vehicle weight | Send only values whose semantic match is verified; keep payload for the explicit load modifiers. Avoid claiming regulatory compliance from payload alone. |
+| User provides payload, while TomTom vehicleWeight requires vehicle weight, not payload alone | Send only values whose semantic match is verified; keep payload for the explicit load modifiers. Avoid claiming regulatory compliance from payload alone. |
 | No Travel treatment in ranking is unspecified | Adopt a hard conservative avoid rule and state it; compare travelable routes using the exact given tie-break order. |
 | “Severe miles” and “High miles” require spatial attribution from point samples | Assign each checkpoint the distance interval nearest it (midpoint boundaries); use those coverage miles in route aggregates. |
 | Hourly forecast values have interval semantics | Record valid time and treat rain/snow as prior-hour amount/rate; convert units explicitly. |
