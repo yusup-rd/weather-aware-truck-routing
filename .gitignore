@@ -1,0 +1,23 @@
+# JavaScript dependencies and build output
+node_modules/
+client/dist/
+client/.vite/
+
+# Python environments and generated files
+api/.venv/
+api/venv/
+__pycache__/
+*.py[cod]
+api/db.sqlite3
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+api/.env
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

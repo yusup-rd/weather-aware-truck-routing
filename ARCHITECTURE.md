@@ -1,0 +1,140 @@
+# Architecture
+
+## Purpose and constraints
+
+Build the smallest complete application for the defined product scope: a driver supplies origin, destination, departure date/time, and load weight; the app obtains three truck-route choices, evaluates weather at route checkpoints at their estimated arrival times, ranks routes using the defined rules, and presents the routes, risks, ETAs, summaries, and a forecast heatmap on an interactive map.
+
+Correctness and clarity take priority over extra features. Do not add accounts, saved trips, live vehicle tracking, turn-by-turn navigation, fleet management, a routing engine, or unrelated dashboards. No database is required for this flow.
+
+## System overview
+
+```mermaid
+flowchart LR
+  Driver[Driver] --> Web[React + TypeScript SPA\nVite + Tailwind CSS 4]
+  Web --> API[Django REST API]
+  Web --> Map[MapLibre GL JS]
+  Map --> Tiles[OpenFreeMap vector tiles]
+  API --> Here[HERE Routing API v8\ntruck + alternatives]
+  API --> Meteo[Open-Meteo Forecast API]
+  API --> Logic[Checkpoint, risk, ranking]
+  Here --> Logic
+  Meteo --> Logic
+  Logic --> API
+```
+
+### Frontend
+
+- React, strict TypeScript, Vite, Tailwind CSS 4. Manage the single JavaScript application with npm in `client/`; manage Python dependencies separately in `api/requirements.txt`.
+- MapLibre GL JS renders the base map and route/checkpoint/heat layers. MapLibre is the rendering library, not the source of map tiles. Use OpenFreeMap's public vector style and retain the built-in attribution control.
+- TanStack Query owns API/server state, request lifecycle, and cache. Use a single calculation query keyed by normalized origin/destination coordinates, departure timestamp, load weight, and checkpoint interval. Abort superseded requests. Do not mirror query data into Zustand.
+- Zustand is only for ephemeral client interaction state that is not derived from API data: selected route, heatmap hour, map/route display toggles, and possibly form draft state if it is shared across distant components. Keep simple form fields local when practical.
+- Keep map rendering behind a lazily loaded map component so the form and route summary can render while WebGL initializes. Build accessible pending, error, empty, and no-route states. Preserve map attribution and provide keyboard-operable controls.
+- Avoid introducing a component library, animation engine, charting library, or form/state abstraction unless a concrete requirement needs it. Prefer native semantic inputs, Tailwind, and a few small accessible components.
+
+### Backend
+
+- Python and Django REST Framework. Django is a stateless adapter/orchestrator; no user or trip records are needed.
+- Keep provider clients, domain calculations, serializers/validation, and API views separated by responsibility. Suggested app layout:
+
+```text
+api/
+  config/                 # settings, urls, WSGI
+  routing/                # request validation, HERE client, route normalization
+  weather/                # Open-Meteo client, normalization
+  assessment/             # checkpointing, risk, aggregation, recommendation
+```
+
+- One endpoint, e.g. `POST /api/v1/route-assessments`, accepts coordinates for both endpoints, departure time with timezone, load weight in pounds, and checkpoint interval (10, 25, or 50 miles). The browser may use a geocoder for entry, but provider credentials and routing/weather calls stay on the backend.
+- Return a versioned, provider-neutral JSON response: normalized inputs; generated timestamp; forecast/source metadata; route IDs, geometry, distance, duration and ETA; checkpoints with along-route distance, coordinate, estimated arrival time, weather values, units, per-condition levels, final level, and covered distance; per-route risk aggregates; ranked recommendation and any limitations.
+- Validate finite coordinate ranges, timezone-aware departure, positive sensible load weight, and allowed intervals. Reject malformed requests with actionable 4xx responses. Normalize upstream timeout, throttling, no-route, malformed-response, and forecast-coverage failures into stable API errors; do not return provider secrets or raw exception traces.
+- Use short bounded HTTP timeouts, small retry policy only for safe transient provider reads (not repeated blindly on quota/auth errors), and request-scoped caching/deduplication where it materially cuts repeated weather calls. Do not add persistent cache infrastructure. Never log credentials.
+- Secrets (`HERE_API_KEY`) live in Render environment configuration and local ignored `.env`; never in Vite variables or browser bundles. Configure CORS for the deployed Vercel origin and local development. Use Django `DEBUG=False`, explicit `ALLOWED_HOSTS`, and HTTPS production settings.
+
+## Provider decisions
+
+### Routing: HERE Routing API v8
+
+Recommended for this scope. Its official API supports `transportMode=truck`, truck parameters including gross/current weight, flexible polyline geometry, route summaries, and an `alternatives` count from 0 to 6. Request `alternatives=2` to seek three total routes and request polyline plus summary/duration. Alternatives are not guaranteed: return the number actually supplied, label the shortfall clearly, and never fabricate routes. Use the user's load weight for the relevant HERE truck weight fields only when doing so matches the provider's definition; load payload is not necessarily the truck's gross vehicle weight, so do not claim regulatory vehicle compliance from payload alone. The application's load rules still use the entered payload weight.
+
+Keep routing behind a small provider adapter. Request truck mode, route geometry, summaries, and two alternatives. Send the entered load as a HERE truck weight parameter only if its meaning matches the provider's parameter definition; payload weight must still be used separately for the application's load rules.
+
+References: [truck routing](https://docs.here.com/routing/docs/routing-v8-truck-routing), [alternatives](https://docs.here.com/routing/docs/routing-v8-get-alternative-routes), [calculate routes reference](https://docs.here.com/routing/reference/routing-api-v8-calculateroutes).
+
+### Weather: Open-Meteo Forecast API
+
+Use the Open-Meteo Forecast API for hourly `wind_speed_10m`, `rain`, and `snowfall`; request explicit units and timestamps.
+
+Weather thresholds are rates per hour. Open-Meteo hourly rain is an amount over the preceding hour in mm; convert mm to inches and interpret as the preceding-hour hourly rate for risk classification. Hourly snowfall is in cm over the preceding hour; convert to inches/hour. Request `wind_speed_unit=mph`, `precipitation_unit=inch`, and document the temporal meaning in the UI/methodology. Batch coordinates by route where supported, split large requests to respect URL/response limits, and deduplicate identical coordinate/time requests during one calculation.
+
+The forecast slider covers departure-relative hours 0 through 48. Open-Meteo hourly forecasts support a 48-hour request window. A route whose checkpoint ETA falls outside available forecast coverage must report that fact as unavailable, not silently use the last forecast value. The slider changes the displayed forecast slice/heat layer; checkpoint risks remain calculated at each checkpoint's route ETA as required.
+
+Reference: [forecast API docs and variable units](https://open-meteo.com/en/docs).
+
+### Map and heat layer
+
+MapLibre has a native WebGL `heatmap` style layer. Use it for a weather-risk intensity surface generated from checkpoint features, with each point weighted by normalized risk and a modest radius. Also render checkpoint symbols with categorical color and a legend; a smooth heat surface must not obscure exact checkpoint severity. Heatmap time selection should derive from forecast values at the selected hour, while route checkpoint cards/details use ETA-aligned conditions. Include selected-route emphasis and all route lines with visually distinct but accessible colors.
+
+The map style/tile source is separate from MapLibre. Use OpenFreeMap for the basemap and keep attribution visible. The product calls for a weather heatmap along the trip corridor. Implement it from sampled forecast data rather than adding a separate weather-map tiles product.
+
+References: [MapLibre heatmap layer example](https://maplibre.org/maplibre-gl-js/docs/examples/create-a-heatmap-layer/), [OpenFreeMap](https://openfreemap.org/), [OpenStreetMap attribution](https://www.openstreetmap.org/copyright).
+
+## Data flow
+
+1. Driver enters the four requested values. Resolve origin and destination to coordinates with HERE Geocoding & Search when the form is submitted.
+2. Frontend submits normalized coordinates, ISO-8601 timezone-aware departure, payload pounds, and selected 10/25/50-mile checkpoint spacing.
+3. Django validates inputs and calls HERE once for the primary truck route plus two alternatives. Normalize each route geometry to WGS84 coordinates and duration/distance. If upstream returns fewer than three alternatives, retain the available routes and disclose the count.
+4. For each route, create checkpoints at the chosen cumulative route-distance interval, always including origin/destination endpoints. Interpolate each checkpoint coordinate along the route shape by cumulative distance (great-circle segment length). Estimate checkpoint arrival as departure plus route elapsed-time interpolation. Use HERE section/route duration; absent per-segment timing, interpolate cumulative duration by cumulative distance and mark the estimate as an estimate.
+5. Fetch weather for checkpoint coordinates and relevant ETA hours. Match each ETA to the nearest available hourly value (maximum tolerance one half-hour); if coverage or matching fails, mark unknown and do not classify missing data as Low. Retain the weather timestamp used.
+6. Apply per-condition threshold levels, then load modifiers. Checkpoints receive the worst level across wind, rain, and snow after load adjustment. Calculate distance-weighted route aggregates using checkpoint coverage intervals (Voronoi/midpoint boundaries along route), so checkpoint severity represents miles rather than being counted as a point.
+7. Rank route results deterministically on the server and return normalized geometry, checkpoints, aggregates, provenance, coverage, and recommendation explanation. Frontend renders the exact response and selected forecast hour without reimplementing risk logic.
+
+## Risk and recommendation contract
+
+All comparisons operate on the normalized units below. Boundary values follow the specified risk bands: wind 25/35/45/55 mph; rain 0.10/0.25/0.50/1.00 in/hr; snow 0.5/1.0/2.0/3.0 in/hr. The highest applicable risk across simultaneous conditions is the base checkpoint level.
+
+| Condition | Low | Moderate | High | Severe | No Travel |
+|---|---:|---:|---:|---:|---:|
+| Wind (mph) | <25 | 25 to <35 | 35 to <45 | 45 to <55 | >=55 |
+| Rain (in/hr) | <0.10 | 0.10 to <0.25 | 0.25 to <0.50 | 0.50 to 1.00 | >1.00 |
+| Snow (in/hr) | <0.5 | 0.5 to <1.0 | 1.0 to <2.0 | 2.0 to 3.0 | >3.0 |
+
+Apply these load modifiers:
+
+- Wind >=55 mph is No Travel for every payload.
+- Wind 45-<55 mph and payload >30,000 lb becomes No Travel.
+- Wind 35-<45 mph and payload >40,000 lb becomes at least Severe.
+- At exact 30,000 or 40,000 lb, the corresponding strict `>` modifier does not apply.
+- Load modifiers raise risk only; they never lower the base level.
+
+The requirements do not define whether any No Travel checkpoint disqualifies a route or how No Travel miles participate in ranking. Adopt an explicit conservative rule: a route with any estimated No Travel coverage is marked “Avoid / No Travel” and cannot be the recommended route when at least one route has zero No Travel miles. Among routes with the same travelability status, preserve the specified lexicographic order: fewest Severe miles, fewest High miles, lowest distance-weighted average risk, then shortest travel time. For deterministic average risk, use Low=0, Moderate=1, High=2, Severe=3, No Travel=4 weighted by represented miles. Document this as a project interpretation, not a direct quotation of a requirement. If all routes contain No Travel risk, report that none is recommendable; show their ordered risks for comparison without presenting one as safe.
+
+Unknown weather must be visible and excluded from Low classification. A route with incomplete forecast coverage is marked incomplete and is not eligible to be presented as the safest fully assessed route. If no route is fully covered, explain the missing time/coverage and do not claim a best safe route.
+
+## Deployment
+
+- Frontend: deploy the static Vite app from `client/` to Vercel and set `VITE_API_BASE_URL` to the deployed API URL.
+- Backend: deploy the Django WSGI app from `api/` to Render with the pinned Python dependencies and Gunicorn. The free instance sleeps after idle periods, so show a clear loading state while the service starts.
+- External services: HERE Freemium for truck routing/geocoding, Open-Meteo Forecast API for weather, and OpenFreeMap for basemap tiles.
+- Persistence: no database is needed. Keep the API stateless and do not rely on local files between requests or deploys.
+
+Hosting references: [Render free services and limitations](https://render.com/docs/free), [Vercel Hobby plan](https://vercel.com/docs/plans/hobby).
+
+## Security, privacy, and resilience
+
+- Keep HERE credentials server-side. Restrict CORS to known origins; configure HTTPS, allowed hosts, and production secrets. Do not commit credentials or include them in logs, screenshots, example files, or API responses.
+- The application does not need accounts or storage. Avoid retaining submitted places/weight after the request; do not log full request payloads.
+- Enforce upstream and incoming request timeouts, input size/point-count caps, provider response validation, and graceful failure states.
+- Keep the UI honest about forecast issue time, route ETA estimation, unavailable hours, and provider limitations. Do not imply weather is real-time or that routing guarantees legal/physical clearance beyond the actual parameters sent.
+
+## Verification priorities
+
+Implementation verification should focus on acceptance requirements, not additional features:
+
+1. Risk threshold exact edges, load modifier edges and strict greater-than behavior, combined weather conditions, and No Travel policy.
+2. Checkpoint spacing, endpoint inclusion, geometry interpolation, route-mile weighting, and arrival-time calculation across short/long and multi-section routes.
+3. Provider response normalization, fewer-than-three alternatives, timeout/quota/no-route errors, and weather coverage gaps.
+4. Route ordering tie-breaks and recommendation explanation.
+5. Map rendering of three route lines, selected route, checkpoint severity, attribution, forecast-hour slider (0–48), and risk heatmap at desktop/mobile sizes.
+6. Frontend loading/error recovery and Render cold start; responsive, keyboard, and reduced-motion behavior.
+
+The defined product requirements are the acceptance authority. When a rule is underspecified, record the interpretation in implementation/docs and keep the output transparent.
