@@ -21,6 +21,8 @@ The Vite client is available at `http://localhost:5173`.
 
 For local configuration, copy `client/.env.example` to `client/.env.local`. The client only needs `VITE_API_BASE_URL`; Vite loads this file automatically. Do not add TomTom or other provider credentials to the client environment.
 
+To format the client with Prettier and Tailwind class sorting, run `npm --prefix client run format`. Use `npm --prefix client run format:check` to check formatting.
+
 ## API
 
 Create a Python virtual environment and install the API requirements:
