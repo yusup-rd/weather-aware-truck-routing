@@ -93,6 +93,45 @@ References: [MapLibre heatmap layer example](https://maplibre.org/maplibre-gl-js
 
 ## Risk and recommendation contract
 
+### Domain and API contract
+
+The Phase 1 implementation lives in `api/assessment/`. `AssessmentRequestSerializer`
+validates the request and produces an `AssessmentRequest` through `to_request`.
+The planned endpoint accepts the following shape:
+
+```json
+{
+  "origin": {"latitude": 40.7128, "longitude": -74.006},
+  "destination": {"latitude": 41.8781, "longitude": -87.6298},
+  "departure_at": "2026-12-18T08:00:00-05:00",
+  "load_weight_lb": 35000,
+  "checkpoint_interval_miles": 25
+}
+```
+
+Coordinates use WGS84 latitude and longitude. Departure must include an offset.
+`assessment.engine.assess` accepts normalized routes and forecasts keyed by the
+requested checkpoint coordinates. `routing.tomtom` and `weather.open_meteo`
+normalize provider responses without making HTTP requests. The endpoint and HTTP
+clients belong to Phase 2.
+
+`assessment.contracts.to_wire` converts the response to JSON compatible values.
+The response contains `schema_version`, `request`, `generated_at`, `routes`,
+`recommendation`, and `limitations`. Each route assessment contains `route`
+with its geometry, distance and duration, `estimated_arrival_at`, `checkpoints`,
+and `summary`. Each checkpoint contains its position, distance, estimated
+arrival and coverage miles, forecast provenance, `arrival_weather`, and
+`hourly_weather` for departure-relative hours 0 through 48. Each weather entry
+contains a nullable sample and per-condition and overall risk. Timestamps
+serialize in UTC. Error responses use `ApiError` with a code, message, and
+optional details.
+
+Weather is matched to the nearest valid hour within 30 minutes, with ties
+using the earlier hour. A forecast fetched more than six hours before the
+assessment, or with a future fetch time, is treated as unavailable. This
+freshness rule measures time since retrieval, since Open-Meteo does not provide
+a model issue timestamp in the standard response.
+
 All comparisons operate on the normalized units below. Boundary values follow the specified risk bands: wind 25/35/45/55 mph; rain 0.10/0.25/0.50/1.00 in/hr; snow 0.5/1.0/2.0/3.0 in/hr. The highest applicable risk across simultaneous conditions is the base checkpoint level.
 
 | Condition | Low | Moderate | High | Severe | No Travel |
