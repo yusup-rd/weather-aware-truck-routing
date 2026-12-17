@@ -171,9 +171,11 @@ class AssessmentResponse:
 
 class ErrorCode(str, Enum):
     INVALID_REQUEST = "invalid_request"
+    RATE_LIMITED = "rate_limited"
     NO_ROUTE = "no_route"
     PROVIDER_TIMEOUT = "provider_timeout"
     PROVIDER_THROTTLED = "provider_throttled"
+    PROVIDER_AUTHENTICATION = "provider_authentication"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     INVALID_PROVIDER_DATA = "invalid_provider_data"
 
