@@ -95,7 +95,7 @@ References: [MapLibre heatmap layer example](https://maplibre.org/maplibre-gl-js
 
 ### Domain and API contract
 
-The Phase 1 implementation lives in `api/assessment/`. `AssessmentRequestSerializer`
+The domain implementation lives in `api/assessment/`. `AssessmentRequestSerializer`
 validates the request and produces an `AssessmentRequest` through `to_request`.
 The planned endpoint accepts the following shape:
 
@@ -112,8 +112,18 @@ The planned endpoint accepts the following shape:
 Coordinates use WGS84 latitude and longitude. Departure must include an offset.
 `assessment.engine.assess` accepts normalized routes and forecasts keyed by the
 requested checkpoint coordinates. `routing.tomtom` and `weather.open_meteo`
-normalize provider responses without making HTTP requests. The endpoint and HTTP
-clients belong to Phase 2.
+normalize provider responses without making HTTP requests. The assessment endpoint
+at `POST /api/v1/route-assessments/` orchestrates routing and forecast requests.
+`POST /api/v1/places/search/` accepts a query, UUID session ID and suggest or
+discover mode, returning normalized place labels and coordinates.
+
+Provider reads use bounded timeouts and a shared 40-second request deadline.
+Transient GET failures may be retried once. Search uses POST and is not retried.
+Forecast coordinates are deduplicated and requested in batches of 25, with up
+to four concurrent requests. Assessments are limited to 400 unique checkpoints.
+The public endpoints use process-local rate limits of 60 searches and 6
+assessments per minute per client. These limits can reset when the process
+restarts. Forecasts outside the available 16-day window remain unknown.
 
 `assessment.contracts.to_wire` converts the response to JSON compatible values.
 The response contains `schema_version`, `request`, `generated_at`, `routes`,

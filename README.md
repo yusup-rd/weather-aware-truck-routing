@@ -42,6 +42,31 @@ python api/manage.py runserver
 
 The initial API scaffold exposes `GET http://localhost:8000/api/v1/health/`. Keep actual secrets in the ignored `.env` files; commit only the example templates.
 
-For Render, install `api/requirements-render.txt`, set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `TOMTOM_API_KEY`, leave `DJANGO_DEBUG=false`, and run `gunicorn config.wsgi:application` with the service root set to `api/`. For Vercel, set `VITE_API_BASE_URL` to the deployed Render API URL.
+The API also exposes `POST /api/v1/places/search/` and
+`POST /api/v1/route-assessments/`. Both accept JSON. Place search requires a
+UUID `session_id` reused for the same input interaction, a `query`, and an
+optional `mode` of `suggest` or `discover` (the default). Results contain
+titles, subtitles and coordinates. Use discover to resolve a full query.
+
+An assessment request from PowerShell can be made with
+
+```powershell
+$body = @{
+  origin = @{ latitude = 40.7128; longitude = -74.006 }
+  destination = @{ latitude = 41.8781; longitude = -87.6298 }
+  departure_at = (Get-Date).ToUniversalTime().ToString("o")
+  load_weight_lb = 35000
+  checkpoint_interval_miles = 25
+} | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/route-assessments/ -ContentType application/json -Body $body
+```
+
+The response includes route geometry, checkpoint arrival weather, hourly
+weather for the heatmap, risk summaries, and a recommendation. Errors use an
+`error` object with `code`, `message`, and optional `details`. Provider
+coverage gaps remain unknown. The API limits each assessment to 400 unique
+checkpoints and requests a larger interval or shorter trip when needed.
+
+For Render, install `api/requirements-render.txt`, set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `TOMTOM_API_KEY`, leave `DJANGO_DEBUG=false`, and run `gunicorn config.wsgi:application --timeout 60` with the service root set to `api/`. For Vercel, set `VITE_API_BASE_URL` to the deployed Render API URL.
 
 See [PLAN.md](PLAN.md) and [ARCHITECTURE.md](ARCHITECTURE.md) for product scope and system design.
