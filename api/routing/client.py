@@ -63,7 +63,10 @@ def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -
     places: list[dict] = []
     for raw in results:
         result = object_value(raw, "place")
-        if result.get("type") not in PLACE_TYPES:
+        place_type = result.get("type")
+        if not isinstance(place_type, str):
+            raise ProviderDataError("Invalid place type.")
+        if place_type not in PLACE_TYPES:
             continue
         title = result.get("title")
         identifier = result.get("id")
@@ -74,7 +77,7 @@ def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -
             raise ProviderDataError("Invalid place label.")
         places.append({
             "id": identifier,
-            "type": result["type"],
+            "type": place_type,
             "title": title,
             "subtitle": ", ".join(subtitles),
         })
