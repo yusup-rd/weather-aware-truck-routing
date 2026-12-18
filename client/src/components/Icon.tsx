@@ -54,7 +54,7 @@ const paths = {
       <path d="M3 8h12a3 3 0 1 0-3-3M2 12h17a3 3 0 1 1-3 3M4 16h7a3 3 0 1 1-3 3" />
     </>
   ),
-  check: <path d="m5 12 4 4L19 6" />,
+  check: <path d="m5 13 4 4L19 7" />,
   compass: (
     <>
       <circle cx="12" cy="12" r="9" />

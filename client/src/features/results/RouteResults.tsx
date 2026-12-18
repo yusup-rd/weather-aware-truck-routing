@@ -1,6 +1,13 @@
 import { Icon } from '../../components/Icon'
+import { InfoTip } from '../../components/InfoTip'
 import { dateTime, duration, miles, riskLabel } from '../../lib/format'
 import { routeColors } from '../../lib/visuals'
+import {
+  explainAverage,
+  explainRiskMiles,
+  explainWeather,
+} from '../../lib/riskExplanation'
+import { RiskRules } from './RiskRules'
 import type {
   AssessmentResponse,
   Risk,
@@ -41,6 +48,7 @@ export const RouteResults = ({
     return route ? [route] : []
   })
   const activeCheckpoint = selected?.checkpoints[checkpointIndex]
+  const loadLb = result.request.load_weight_lb
   return (
     <section className="flex flex-col gap-4" aria-labelledby="results-title">
       <div className="section-title">
@@ -61,11 +69,8 @@ export const RouteResults = ({
             result.recommendation.recommended_route_id === item.route.id
           const active = selected?.route.id === item.route.id
           return (
-            <button
+            <article
               key={item.route.id}
-              type="button"
-              onClick={() => onSelectRoute(item.route.id)}
-              aria-pressed={active}
               className={`route-card ${active ? 'route-card-active' : ''}`}
             >
               <span className="route-card-header">
@@ -75,7 +80,14 @@ export const RouteResults = ({
                 >
                   <Icon name="route" size={18} />
                 </span>
-                <span className="font-semibold">Route {rank + 1}</span>
+                <button
+                  type="button"
+                  className="route-card-button font-semibold"
+                  aria-pressed={active}
+                  onClick={() => onSelectRoute(item.route.id)}
+                >
+                  Route {rank + 1}
+                </button>
                 <span className="route-card-selection" aria-hidden="true">
                   {active && <Icon name="check" size={14} />}
                 </span>
@@ -95,29 +107,41 @@ export const RouteResults = ({
                 </span>
               </span>
               <span className="route-metrics">
-                <span>
-                  <small>Severe</small>
+                <InfoTip
+                  className="metric-trigger"
+                  details={explainRiskMiles(item, 'severe', loadLb)}
+                >
+                  <small>Severe miles</small>
                   <strong>{miles(item.summary.miles_by_risk.severe)}</strong>
-                </span>
-                <span>
-                  <small>High</small>
+                </InfoTip>
+                <InfoTip
+                  className="metric-trigger"
+                  details={explainRiskMiles(item, 'high', loadLb)}
+                >
+                  <small>High-risk miles</small>
                   <strong>{miles(item.summary.miles_by_risk.high)}</strong>
-                </span>
-                <span>
-                  <small>Avg. risk</small>
+                </InfoTip>
+                <InfoTip
+                  className="metric-trigger"
+                  details={explainAverage(item)}
+                >
+                  <small>Avg. risk / 4</small>
                   <strong>
                     {item.summary.average_risk?.toFixed(1) ?? 'Unknown'}
                   </strong>
-                </span>
+                </InfoTip>
               </span>
               {(recommended ||
                 item.summary.avoid ||
                 !item.summary.complete) && (
                 <span className="route-card-status">
                   {item.summary.avoid && (
-                    <span className="route-status-warning">
+                    <InfoTip
+                      className="route-status-warning"
+                      details={explainRiskMiles(item, 'no_travel', loadLb)}
+                    >
                       <Icon name="alert" size={15} /> No Travel coverage
-                    </span>
+                    </InfoTip>
                   )}
                   {!item.summary.complete && (
                     <span className="route-status-incomplete">
@@ -131,7 +155,7 @@ export const RouteResults = ({
                   )}
                 </span>
               )}
-            </button>
+            </article>
           )
         })}
       </div>
@@ -146,7 +170,10 @@ export const RouteResults = ({
       </div>
       {result.limitations.length > 0 && (
         <details className="limitations">
-          <summary>Assessment notes</summary>
+          <summary className="disclosure-summary">
+            <Icon name="chevron" size={18} />
+            Assessment notes
+          </summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {result.limitations.map((note) => (
               <li key={note}>{note}</li>
@@ -222,7 +249,19 @@ export const RouteResults = ({
                             : `${sample.snow_in_per_hour.toFixed(2)} in/h`}
                         </td>
                         <td>
-                          <RiskBadge risk={arrival_weather.risk.overall} />
+                          <InfoTip
+                            details={{
+                              title: `${riskLabel(arrival_weather.risk.overall)} at arrival`,
+                              subtitle: dateTime(
+                                checkpoint.estimated_arrival_at,
+                              ),
+                              sections: [
+                                explainWeather(arrival_weather, loadLb),
+                              ],
+                            }}
+                          >
+                            <RiskBadge risk={arrival_weather.risk.overall} />
+                          </InfoTip>
                         </td>
                       </tr>
                     )
@@ -238,8 +277,9 @@ export const RouteResults = ({
                 {activeCheckpoint.arrival_weather.sample
                   ? `Forecast valid ${dateTime(activeCheckpoint.arrival_weather.sample.valid_at)}`
                   : 'Forecast unavailable for this checkpoint.'}
-                {activeCheckpoint.forecast_source &&
-                  ` · ${activeCheckpoint.forecast_source}`}
+              </p>
+              <p className="field-hint">
+                {explainWeather(activeCheckpoint.arrival_weather, loadLb).note}
               </p>
               <div className="flex flex-wrap gap-3">
                 {(['wind', 'rain', 'snow'] as const).map((condition) => (
@@ -258,6 +298,7 @@ export const RouteResults = ({
           )}
         </section>
       )}
+      <RiskRules />
     </section>
   )
 }
