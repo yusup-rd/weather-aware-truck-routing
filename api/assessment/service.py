@@ -15,7 +15,17 @@ MAX_UNIQUE_CHECKPOINTS = 400
 
 def calculate_assessment(request: AssessmentRequest) -> AssessmentResponse:
     deadline = deadline_after()
-    routes = truck_routes(request, deadline=deadline)
+    try:
+        routes = truck_routes(request, deadline=deadline)
+    except ProviderFailure as exc:
+        if exc.error.code in (
+            ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.PROVIDER_TIMEOUT,
+            ErrorCode.PROVIDER_THROTTLED, ErrorCode.PROVIDER_AUTHENTICATION,
+        ):
+            raise ProviderFailure(
+                exc.error.code, f"TomTom routing: {exc.error.message}", exc.status
+            ) from None
+        raise
     coordinates: dict[Coordinate, None] = {}
     try:
         end_at = aware_time(request.departure_at) + timedelta(hours=HEATMAP_HOURS)
@@ -31,8 +41,13 @@ def calculate_assessment(request: AssessmentRequest) -> AssessmentResponse:
         raise ProviderFailure(
             ErrorCode.INVALID_REQUEST, "The trip exceeds the supported checkpoint or time range.", 400
         ) from exc
-    forecasts = fetch_forecasts(
-        tuple(coordinates), request.departure_at, end_at, deadline=deadline
-    )
+    try:
+        forecasts = fetch_forecasts(
+            tuple(coordinates), request.departure_at, end_at, deadline=deadline
+        )
+    except ProviderFailure as exc:
+        raise ProviderFailure(
+            exc.error.code, f"Open-Meteo weather: {exc.error.message}", exc.status
+        ) from None
     remaining(deadline)
     return assess(request, routes, forecasts)

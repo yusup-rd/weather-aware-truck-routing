@@ -5,7 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta, timezone
 
 from assessment.contracts import Coordinate, Forecast, aware_time
-from core.http_client import request_json
+from core.http_client import ProviderFailure, request_json
+from assessment.contracts import ErrorCode
 from core.provider_data import ProviderDataError, array_value
 from .open_meteo import normalize_forecast
 
@@ -60,7 +61,21 @@ def fetch_forecasts(
 
     batches = [coordinates[i:i + BATCH_SIZE] for i in range(0, len(coordinates), BATCH_SIZE)]
     forecasts: dict[Coordinate, Forecast] = {}
+    failures: list[ProviderFailure] = []
     with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(batches))) as executor:
-        for result in executor.map(fetch_batch, batches):
-            forecasts.update(result)
+        futures = [executor.submit(fetch_batch, batch) for batch in batches]
+        for future in futures:
+            try:
+                forecasts.update(future.result())
+            except ProviderFailure as exc:
+                if exc.error.code not in (
+                    ErrorCode.PROVIDER_UNAVAILABLE,
+                    ErrorCode.PROVIDER_TIMEOUT,
+                    ErrorCode.PROVIDER_THROTTLED,
+                ):
+                    raise
+                failures.append(exc)
+    if failures and not forecasts:
+        raise failures[0]
+    # Missing batches remain absent so their checkpoints are classified as unknown.
     return forecasts
