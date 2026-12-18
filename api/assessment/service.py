@@ -42,7 +42,7 @@ def calculate_assessment(request: AssessmentRequest) -> AssessmentResponse:
             ErrorCode.INVALID_REQUEST, "The trip exceeds the supported checkpoint or time range.", 400
         ) from exc
     try:
-        forecasts = fetch_forecasts(
+        forecasts, weather_failures = fetch_forecasts(
             tuple(coordinates), request.departure_at, end_at, deadline=deadline
         )
     except ProviderFailure as exc:
@@ -50,4 +50,4 @@ def calculate_assessment(request: AssessmentRequest) -> AssessmentResponse:
             exc.error.code, f"Open-Meteo weather: {exc.error.message}", exc.status
         ) from None
     remaining(deadline)
-    return assess(request, routes, forecasts)
+    return assess(request, routes, forecasts, weather_failures=weather_failures)

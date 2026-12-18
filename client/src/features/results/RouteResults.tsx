@@ -1,6 +1,13 @@
 import { Icon } from '../../components/Icon'
+import { InfoTip } from '../../components/InfoTip'
 import { dateTime, duration, miles, riskLabel } from '../../lib/format'
 import { routeColors } from '../../lib/visuals'
+import {
+  explainAverage,
+  explainRiskMiles,
+  explainWeather,
+} from '../../lib/riskExplanation'
+import { RiskRules } from './RiskRules'
 import type {
   AssessmentResponse,
   Risk,
@@ -23,6 +30,7 @@ interface RouteResultsProps {
   result: AssessmentResponse
   selected: RouteAssessment | undefined
   checkpointIndex: number
+  refreshFailed: boolean
   onSelectRoute: (id: string) => void
   onSelectCheckpoint: (index: number) => void
 }
@@ -31,6 +39,7 @@ export const RouteResults = ({
   result,
   selected,
   checkpointIndex,
+  refreshFailed,
   onSelectRoute,
   onSelectCheckpoint,
 }: RouteResultsProps) => {
@@ -39,6 +48,7 @@ export const RouteResults = ({
     return route ? [route] : []
   })
   const activeCheckpoint = selected?.checkpoints[checkpointIndex]
+  const loadLb = result.request.load_weight_lb
   return (
     <section className="flex flex-col gap-4" aria-labelledby="results-title">
       <div className="section-title">
@@ -59,77 +69,111 @@ export const RouteResults = ({
             result.recommendation.recommended_route_id === item.route.id
           const active = selected?.route.id === item.route.id
           return (
-            <button
+            <article
               key={item.route.id}
-              type="button"
-              onClick={() => onSelectRoute(item.route.id)}
-              aria-pressed={active}
               className={`route-card ${active ? 'route-card-active' : ''}`}
             >
-              <span className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold">
-                  <span
-                    className="route-dot"
-                    style={{
-                      backgroundColor: routeColors[index % routeColors.length],
-                    }}
-                  />
-                  Route {rank + 1}
+              <span className="route-card-header">
+                <span
+                  className="route-card-icon"
+                  style={{ color: routeColors[index % routeColors.length] }}
+                >
+                  <Icon name="route" size={18} />
                 </span>
-                {active && (
-                  <Icon name="check" size={17} className="text-steel" />
-                )}
+                <button
+                  type="button"
+                  className="route-card-button font-semibold"
+                  aria-pressed={active}
+                  onClick={() => onSelectRoute(item.route.id)}
+                >
+                  Route {rank + 1}
+                </button>
+                <span className="route-card-selection" aria-hidden="true">
+                  {active && <Icon name="check" size={14} />}
+                </span>
               </span>
-              {recommended && (
-                <span className="recommended-label">Recommended</span>
-              )}
-              <span className="mt-3 block text-2xl font-semibold tracking-tight">
-                {duration(item.route.duration_seconds)}
-              </span>
-              <span className="block text-sm text-muted">
-                {miles(item.route.distance_miles)} · ETA{' '}
-                {dateTime(item.estimated_arrival_at)}
+              <span className="route-card-trip">
+                <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <strong className="route-card-duration">
+                    {duration(item.route.duration_seconds)}
+                  </strong>
+                  <span className="text-sm text-muted">
+                    {miles(item.route.distance_miles)}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 text-sm text-muted">
+                  <Icon name="clock" size={15} className="shrink-0" />
+                  <span>ETA {dateTime(item.estimated_arrival_at)}</span>
+                </span>
               </span>
               <span className="route-metrics">
-                <span>
-                  <small>Severe</small>
+                <InfoTip
+                  className="metric-trigger"
+                  details={explainRiskMiles(item, 'severe', loadLb)}
+                >
+                  <small>Severe miles</small>
                   <strong>{miles(item.summary.miles_by_risk.severe)}</strong>
-                </span>
-                <span>
-                  <small>High</small>
+                </InfoTip>
+                <InfoTip
+                  className="metric-trigger"
+                  details={explainRiskMiles(item, 'high', loadLb)}
+                >
+                  <small>High-risk miles</small>
                   <strong>{miles(item.summary.miles_by_risk.high)}</strong>
-                </span>
-                <span>
-                  <small>Avg. risk</small>
+                </InfoTip>
+                <InfoTip
+                  className="metric-trigger"
+                  details={explainAverage(item)}
+                >
+                  <small>Avg. risk / 4</small>
                   <strong>
                     {item.summary.average_risk?.toFixed(1) ?? 'Unknown'}
                   </strong>
-                </span>
+                </InfoTip>
               </span>
-              {item.summary.avoid && (
-                <span className="mt-2 text-sm font-semibold text-red-800">
-                  No travel coverage
+              {(recommended ||
+                item.summary.avoid ||
+                !item.summary.complete) && (
+                <span className="route-card-status">
+                  {item.summary.avoid && (
+                    <InfoTip
+                      className="route-status-warning"
+                      details={explainRiskMiles(item, 'no_travel', loadLb)}
+                    >
+                      <Icon name="alert" size={15} /> No Travel coverage
+                    </InfoTip>
+                  )}
+                  {!item.summary.complete && (
+                    <span className="route-status-incomplete">
+                      <Icon name="cloud" size={15} /> Forecast incomplete
+                    </span>
+                  )}
+                  {recommended && (
+                    <span className="recommended-label">
+                      {refreshFailed ? 'Previously recommended' : 'Recommended'}
+                    </span>
+                  )}
                 </span>
               )}
-              {!item.summary.complete && (
-                <span className="mt-2 text-sm font-semibold text-muted">
-                  Forecast incomplete
-                </span>
-              )}
-            </button>
+            </article>
           )
         })}
       </div>
       <div className="notice">
         <Icon name="compass" size={21} className="shrink-0" />
         <div>
-          <strong>Recommendation</strong>
+          <strong>
+            {refreshFailed ? 'Previous recommendation' : 'Recommendation'}
+          </strong>
           <p>{result.recommendation.reason}</p>
         </div>
       </div>
       {result.limitations.length > 0 && (
         <details className="limitations">
-          <summary>Assessment notes</summary>
+          <summary className="disclosure-summary">
+            <Icon name="chevron" size={18} />
+            Assessment notes
+          </summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {result.limitations.map((note) => (
               <li key={note}>{note}</li>
@@ -205,7 +249,19 @@ export const RouteResults = ({
                             : `${sample.snow_in_per_hour.toFixed(2)} in/h`}
                         </td>
                         <td>
-                          <RiskBadge risk={arrival_weather.risk.overall} />
+                          <InfoTip
+                            details={{
+                              title: `${riskLabel(arrival_weather.risk.overall)} at arrival`,
+                              subtitle: dateTime(
+                                checkpoint.estimated_arrival_at,
+                              ),
+                              sections: [
+                                explainWeather(arrival_weather, loadLb),
+                              ],
+                            }}
+                          >
+                            <RiskBadge risk={arrival_weather.risk.overall} />
+                          </InfoTip>
                         </td>
                       </tr>
                     )
@@ -221,8 +277,9 @@ export const RouteResults = ({
                 {activeCheckpoint.arrival_weather.sample
                   ? `Forecast valid ${dateTime(activeCheckpoint.arrival_weather.sample.valid_at)}`
                   : 'Forecast unavailable for this checkpoint.'}
-                {activeCheckpoint.forecast_source &&
-                  ` · ${activeCheckpoint.forecast_source}`}
+              </p>
+              <p className="field-hint">
+                {explainWeather(activeCheckpoint.arrival_weather, loadLb).note}
               </p>
               <div className="flex flex-wrap gap-3">
                 {(['wind', 'rain', 'snow'] as const).map((condition) => (
@@ -241,6 +298,7 @@ export const RouteResults = ({
           )}
         </section>
       )}
+      <RiskRules />
     </section>
   )
 }

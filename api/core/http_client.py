@@ -3,7 +3,8 @@
 import json
 import socket
 import time
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse, IncompleteRead
+from threading import Timer
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -34,6 +35,47 @@ def remaining(deadline: float) -> float:
     return seconds
 
 
+def read_body(response: HTTPResponse, deadline: float, limit: int, *, prefix: bool = False) -> bytes:
+    if response.fp is None:
+        return b""
+    # urllib's HTTPResponse owns a buffered socket stream, even after the
+    # connection object closes its own reference to the socket.
+    transport = response.fp.raw._sock
+
+    def interrupt_read() -> None:
+        try:
+            transport.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    # Chunk framing can itself involve multiple socket reads inside read1().
+    watchdog = Timer(remaining(deadline), interrupt_read)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        payload = bytearray()
+        while len(payload) < limit or not prefix:
+            transport.settimeout(min(REQUEST_SECONDS, remaining(deadline)))
+            size = min(64 * 1024, limit - len(payload)) if prefix else 64 * 1024
+            chunk = response.read1(size)
+            remaining(deadline)
+            if not chunk:
+                if response.length:
+                    raise IncompleteRead(b"", response.length)
+                break
+            payload.extend(chunk)
+            if len(payload) > limit:
+                raise ProviderDataError("Provider response exceeds the size limit.")
+            if response.isclosed():
+                break
+        return bytes(payload)
+    except (OSError, HTTPException):
+        remaining(deadline)
+        raise
+    finally:
+        watchdog.cancel()
+
+
 def request_json(
     url: str,
     *,
@@ -55,30 +97,25 @@ def request_json(
     for attempt in range(attempts):
         timeout = min(REQUEST_SECONDS, remaining(deadline))
         try:
-            with urlopen(request, timeout=timeout) as response:
-                chunks: list[bytes] = []
-                size = 0
-                while True:
-                    remaining(deadline)
-                    chunk = response.read(64 * 1024)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                    if size > MAX_RESPONSE_BYTES:
-                        raise ProviderDataError("Provider response exceeds the size limit.")
-                    chunks.append(chunk)
             try:
-                return json.loads(b"".join(chunks))
-            except (ValueError, UnicodeError):
-                raise ProviderDataError("Provider returned invalid JSON.") from None
-        except HTTPError as exc:
-            status = exc.code
-            # TomTom may report no route with a 400 response.
-            if status == 400:
-                payload = exc.read(4096)
-                if b"NO_ROUTE_FOUND" in payload or b"NO_ROUTE" in payload:
-                    raise ProviderFailure(ErrorCode.NO_ROUTE, "No truck route was found.", 404) from None
-            exc.close()
+                response = urlopen(request, timeout=timeout)
+            except HTTPError as exc:
+                with exc:
+                    status = exc.code
+                    # TomTom may report no route with a 400 response.
+                    if status == 400 and exc.fp is not None:
+                        payload = read_body(exc.fp, deadline, 4096, prefix=True)
+                        if b"NO_ROUTE" in payload:
+                            raise ProviderFailure(
+                                ErrorCode.NO_ROUTE, "No truck route was found.", 404
+                            ) from None
+            else:
+                with response:
+                    payload = read_body(response, deadline, MAX_RESPONSE_BYTES)
+                try:
+                    return json.loads(payload)
+                except (ValueError, UnicodeError):
+                    raise ProviderDataError("Provider returned invalid JSON.") from None
             if status in (401, 403):
                 raise ProviderFailure(
                     ErrorCode.PROVIDER_AUTHENTICATION,

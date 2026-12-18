@@ -58,7 +58,9 @@ def classify_weather(sample: WeatherSample | None, load_weight_lb: float) -> Wea
     wind = wind_risk(sample.wind_mph, load_weight_lb) if sample.wind_mph is not None else None
     rain = rain_risk(sample.rain_in_per_hour) if sample.rain_in_per_hour is not None else None
     snow = snow_risk(sample.snow_in_per_hour) if sample.snow_in_per_hour is not None else None
-    # A missing condition prevents a complete assessment.
+    # Missing measurements cannot reduce a known maximum severity.
+    if Risk.NO_TRAVEL in (wind, rain, snow):
+        return WeatherRisk(wind, rain, snow, Risk.NO_TRAVEL)
     overall = max((wind, rain, snow), key=RISK_SCORE.__getitem__) if (
         wind is not None and rain is not None and snow is not None
     ) else None

@@ -35,14 +35,14 @@ def truck_routes(request: AssessmentRequest, *, deadline: float) -> tuple[Route,
             "key": api_key(),
             "travelMode": "truck",
             "maxAlternatives": "2",
-            "routeRepresentation": "polyline",
+            "routeRepresentation": "encodedPolyline",
             "departAt": departure.replace("+00:00", "Z"),
         },
     )
     routes = normalize_routes(payload)
     if not routes:
         raise ProviderFailure(ErrorCode.NO_ROUTE, "No truck route was found.", 404)
-    return routes[:3]
+    return routes
 
 
 def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -> list[dict]:
@@ -63,7 +63,8 @@ def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -
     places: list[dict] = []
     for raw in results:
         result = object_value(raw, "place")
-        if result.get("type") not in PLACE_TYPES:
+        place_type = result.get("type")
+        if not isinstance(place_type, str) or place_type not in PLACE_TYPES:
             continue
         title = result.get("title")
         identifier = result.get("id")
@@ -74,7 +75,7 @@ def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -
             raise ProviderDataError("Invalid place label.")
         places.append({
             "id": identifier,
-            "type": result["type"],
+            "type": place_type,
             "title": title,
             "subtitle": ", ".join(subtitles),
         })

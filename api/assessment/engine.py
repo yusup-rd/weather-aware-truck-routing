@@ -9,6 +9,7 @@ from .contracts import (
     AssessmentRequest,
     AssessmentResponse,
     Coordinate,
+    ErrorCode,
     Forecast,
     ForecastRisk,
     Recommendation,
@@ -54,7 +55,10 @@ def summarize(checkpoints: Sequence[AssessedCheckpoint]) -> RiskSummary:
         else:
             miles[risk.value] += item.checkpoint.coverage_miles
     total = sum(miles.values()) + unknown
-    complete = bool(total > 0 and unknown == 0)
+    complete = total > 0 and all(
+        None not in (risk.wind, risk.rain, risk.snow)
+        for risk in (item.arrival_weather.risk for item in checkpoints)
+    )
     average = (
         sum(miles[risk.value] * score for risk, score in RISK_SCORE.items()) / total
         if complete else None
@@ -140,6 +144,7 @@ def assess(
     routes: Sequence[Route],
     forecasts: Mapping[Coordinate, Forecast],
     *,
+    weather_failures: Sequence[ErrorCode] = (),
     generated_at: datetime | None = None,
 ) -> AssessmentResponse:
     """Forecasts are keyed by the requested checkpoint coordinate."""
@@ -150,6 +155,17 @@ def assess(
         assess_route(route, request, forecasts, assessed_at=timestamp) for route in routes
     )
     limitations: list[str] = []
+    weather_failure_reasons = {
+        ErrorCode.PROVIDER_UNAVAILABLE: "service unavailable",
+        ErrorCode.PROVIDER_TIMEOUT: "request timed out",
+        ErrorCode.PROVIDER_THROTTLED: "quota reached",
+    }
+    if weather_failures:
+        reasons = ", ".join(weather_failure_reasons[code] for code in weather_failures)
+        limitations.append(
+            f"Open-Meteo could not return some forecasts ({reasons}). "
+            "Retry the assessment later to check for full coverage."
+        )
     if len(routes) < 3:
         limitations.append("Fewer than three routes were available.")
     if any(not item.summary.complete for item in assessed):

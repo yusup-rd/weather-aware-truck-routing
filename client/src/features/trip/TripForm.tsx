@@ -28,6 +28,7 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (pending || resolving) return
     const next: Record<string, string> = {}
     const date = new Date(departure)
     const load = Number(weight)
@@ -153,7 +154,7 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
             </p>
           )}
         </div>
-        <fieldset>
+        <fieldset aria-describedby="checkpoint-spacing-hint">
           <legend className="field-label">Checkpoint spacing</legend>
           <div className="segmented">
             {([10, 25, 50] as const).map((option) => (
@@ -173,24 +174,33 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
               </label>
             ))}
           </div>
-        </fieldset>
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={pending || resolving}
-        >
-          {pending
-            ? 'Assessing routes…'
-            : resolving
-              ? 'Selecting location…'
-              : 'Assess routes'}{' '}
-          <Icon name="arrow" size={19} />
-        </button>
-        {pending && (
-          <p className="field-hint" role="status">
-            Fetching truck routes and weather. This may take a moment.
+          <p id="checkpoint-spacing-hint" className="field-hint">
+            Sets how often we check the forecast along each route.
           </p>
-        )}
+        </fieldset>
+        <div className="trip-actions">
+          <p role="status" aria-live="polite" className="sr-only">
+            {pending ? 'Assessing routes…' : ''}
+          </p>
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={pending || resolving}
+          >
+            {pending
+              ? 'Assessing routes…'
+              : resolving
+                ? 'Selecting location…'
+                : 'Assess routes'}{' '}
+            <span className="grid size-5 place-items-center" aria-hidden="true">
+              {pending ? (
+                <span className="loading-spinner" />
+              ) : (
+                <Icon name="arrow" size={19} />
+              )}
+            </span>
+          </button>
+        </div>
       </form>
     </section>
   )
