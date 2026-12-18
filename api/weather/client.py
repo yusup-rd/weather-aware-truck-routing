@@ -1,8 +1,9 @@
 """Fetch hourly forecasts for the unique route checkpoints in bounded batches."""
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, time, timedelta, timezone
+from threading import BoundedSemaphore
 
 from assessment.contracts import Coordinate, ErrorCode, Forecast, aware_time
 from core.http_client import ProviderFailure, remaining, request_json
@@ -11,6 +12,8 @@ from .open_meteo import normalize_forecast
 
 BATCH_SIZE = 25
 MAX_WORKERS = 4
+_executor = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix="forecast")
+_batch_slots = BoundedSemaphore(MAX_WORKERS)
 
 
 def fetch_forecasts(
@@ -53,17 +56,30 @@ def fetch_forecasts(
             raise ProviderDataError("Open-Meteo response count does not match coordinates.")
         fetched_at = datetime.now(timezone.utc)
         # Open-Meteo returns responses in request order; grid coordinates can differ.
-        return {
-            point: normalize_forecast(raw, fetched_at)
-            for point, raw in zip(batch, responses)
-        }
+        forecasts: dict[Coordinate, Forecast] = {}
+        for point, raw in zip(batch, responses):
+            remaining(deadline)
+            forecasts[point] = normalize_forecast(raw, fetched_at)
+        return forecasts
 
     batches = [coordinates[i:i + BATCH_SIZE] for i in range(0, len(coordinates), BATCH_SIZE)]
     forecasts: dict[Coordinate, Forecast] = {}
     failures: list[ProviderFailure] = []
-    executor = ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(batches)))
+    futures: list[Future[dict[Coordinate, Forecast]]] = []
     try:
-        futures = [executor.submit(fetch_batch, batch) for batch in batches]
+        for batch in batches:
+            if not _batch_slots.acquire(timeout=remaining(deadline)):
+                raise ProviderFailure(
+                    ErrorCode.PROVIDER_TIMEOUT, "The forecast request timed out. Try again.", 504
+                )
+            try:
+                future = _executor.submit(fetch_batch, batch)
+            except BaseException:
+                _batch_slots.release()
+                raise
+            # A request timeout must not free a slot while its batch is still running.
+            future.add_done_callback(lambda _: _batch_slots.release())
+            futures.append(future)
         _, pending = wait(futures, timeout=remaining(deadline))
         if pending:
             raise ProviderFailure(
@@ -81,7 +97,8 @@ def fetch_forecasts(
                     raise
                 failures.append(exc)
     finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+        for future in futures:
+            future.cancel()
     if failures and not forecasts:
         raise failures[0]
     # Missing batches remain absent so their checkpoints are classified as unknown.
