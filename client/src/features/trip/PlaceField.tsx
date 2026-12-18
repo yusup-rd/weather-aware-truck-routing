@@ -48,27 +48,37 @@ export const PlaceField = ({
     queryKey: ['places', debounced, session, mode],
     queryFn: ({ signal }) => fetchPlaces(debounced, session, mode, signal),
     enabled:
-      open && !value && debounced.length >= 2 && debounced === text.trim(),
+      open &&
+      !value &&
+      !resolving &&
+      debounced.length >= 2 &&
+      debounced === text.trim(),
     staleTime: 60_000,
     retry: false,
   })
   const ready = debounced === text.trim() && debounced.length >= 2
   const places = ready ? (search.data ?? []) : []
-  const show = open && !value && text.trim().length >= 2
+  const show = open && !value && !resolving && text.trim().length >= 2
+  const fieldError = resolveError || error
 
   const choose = async (suggestion: PlaceSuggestion) => {
     resolution.current?.abort()
     const controller = new AbortController()
     resolution.current = controller
+    setText(
+      suggestion.subtitle
+        ? `${suggestion.title}, ${suggestion.subtitle}`
+        : suggestion.title,
+    )
+    setOpen(false)
+    setActive(-1)
     setResolving(true)
+    onChange(null)
     onResolvingChange(true)
     setResolveError('')
     try {
       const place = await resolvePlace(suggestion, session, controller.signal)
       if (controller.signal.aborted) return
-      setText(
-        place.subtitle ? `${place.title}, ${place.subtitle}` : place.title,
-      )
       onChange(place)
       setOpen(false)
       setActive(-1)
@@ -100,6 +110,7 @@ export const PlaceField = ({
       setActive((index) => (index <= 0 ? places.length - 1 : index - 1))
     } else if (event.key === 'Enter' && !value) {
       event.preventDefault()
+      if (resolving) return
       if (show && active >= 0 && places[active]) void choose(places[active])
       else if (text.trim().length >= 2) {
         setOpen(true)
@@ -119,7 +130,7 @@ export const PlaceField = ({
       <label htmlFor={id} className="field-label">
         {label}
       </label>
-      <div className={`field-shell ${error ? 'field-error' : ''}`}>
+      <div className={`field-shell ${fieldError ? 'field-error' : ''}`}>
         <Icon name={icon} size={19} className="shrink-0 text-steel" />
         <input
           id={id}
@@ -134,8 +145,9 @@ export const PlaceField = ({
           aria-activedescendant={
             show && active >= 0 ? `${id}-option-${active}` : undefined
           }
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-invalid={Boolean(fieldError)}
+          aria-busy={resolving}
+          aria-describedby={fieldError ? `${id}-error` : undefined}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKey}
           onChange={(event) => {
@@ -150,11 +162,31 @@ export const PlaceField = ({
             setOpen(true)
           }}
         />
-        {value && <Icon name="check" size={16} className="text-steel" />}
+        <span
+          className="grid size-4 shrink-0 place-items-center text-steel"
+          aria-hidden="true"
+        >
+          {resolving ? (
+            <span className="loading-spinner" />
+          ) : (
+            value && <Icon name="check" size={16} />
+          )}
+        </span>
       </div>
-      {error && (
-        <p id={`${id}-error`} className="mt-1 text-xs text-red-800">
-          {error}
+      <span className="sr-only" role="status">
+        {resolving
+          ? `Confirming ${label.toLowerCase()}…`
+          : value
+            ? `${label} confirmed.`
+            : ''}
+      </span>
+      {fieldError && (
+        <p
+          id={`${id}-error`}
+          className="mt-1 text-xs text-red-800"
+          role={resolveError ? 'alert' : undefined}
+        >
+          {fieldError}
         </p>
       )}
       {show && (
@@ -186,16 +218,6 @@ export const PlaceField = ({
               </div>
             ))}
           </div>
-          {resolving && (
-            <p className="menu-note" role="status">
-              Selecting place…
-            </p>
-          )}
-          {resolveError && (
-            <p className="menu-note" role="alert">
-              {resolveError}
-            </p>
-          )}
           {(!ready || search.isFetching) && (
             <p className="menu-note">Searching places…</p>
           )}

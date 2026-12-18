@@ -191,8 +191,24 @@ input {
 .trip-form {
   flex: 1;
 }
-.trip-form .primary-button {
+.trip-actions {
   margin-top: auto;
+}
+.trip-actions .primary-button {
+  width: 100%;
+}
+.loading-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: loading-spin 700ms linear infinite;
+}
+@keyframes loading-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 .heading-icon,
 .map-intro-icon {

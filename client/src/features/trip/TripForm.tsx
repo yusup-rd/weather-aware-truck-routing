@@ -28,6 +28,7 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (pending || resolving) return
     const next: Record<string, string> = {}
     const date = new Date(departure)
     const load = Number(weight)
@@ -174,23 +175,26 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
             ))}
           </div>
         </fieldset>
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={pending || resolving}
-        >
-          {pending
-            ? 'Assessing routes…'
-            : resolving
-              ? 'Selecting location…'
-              : 'Assess routes'}{' '}
-          <Icon name="arrow" size={19} />
-        </button>
-        {pending && (
-          <p className="field-hint" role="status">
-            Fetching truck routes and weather. This may take a moment.
-          </p>
-        )}
+        <div className="trip-actions">
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={pending || resolving}
+          >
+            {pending
+              ? 'Assessing routes…'
+              : resolving
+                ? 'Selecting location…'
+                : 'Assess routes'}{' '}
+            <span className="grid size-5 place-items-center" aria-hidden="true">
+              {pending ? (
+                <span className="loading-spinner" />
+              ) : (
+                <Icon name="arrow" size={19} />
+              )}
+            </span>
+          </button>
+        </div>
       </form>
     </section>
   )
