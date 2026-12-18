@@ -55,6 +55,12 @@ const paths = {
     </>
   ),
   check: <path d="m5 13 4 4L19 7" />,
+  pan: (
+    <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3" />
+  ),
+  pointer: <path d="m5 3 14 9-7 1-3 7L5 3Z" />,
+  plus: <path d="M5 12h14M12 5v14" />,
+  minus: <path d="M5 12h14" />,
   compass: (
     <>
       <circle cx="12" cy="12" r="9" />

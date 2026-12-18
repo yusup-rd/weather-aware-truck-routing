@@ -4,7 +4,9 @@ import { Icon } from './components/Icon'
 import { TripForm } from './features/trip/TripForm'
 import { RouteResults } from './features/results/RouteResults'
 import { fetchAssessment } from './lib/api'
-import { dateTime } from './lib/format'
+import { dateTime, riskLabel } from './lib/format'
+import { riskScale } from './lib/riskExplanation'
+import { riskColors, routeColors } from './lib/visuals'
 import { useWorkspace } from './stores/workspace'
 import type { AssessmentRequest } from './types/assessment'
 
@@ -70,11 +72,12 @@ const App = () => {
       selectCheckpoint(index, selected.route.id, result.generated_at)
   }
   const refreshFailed = assessment.isError && !!result
-  const missingForecasts =
-    selected?.checkpoints.filter(({ hourly_weather }) => {
+  const missingForecasts = result?.routes.some(({ checkpoints }) =>
+    checkpoints.some(({ hourly_weather }) => {
       const risk = hourly_weather[forecastHour]?.risk
       return !risk || [risk.wind, risk.rain, risk.snow].includes(null)
-    }).length ?? 0
+    }),
+  )
   const pending = submitted !== null && assessment.isFetching
   const forecastTime = submitted
     ? new Date(
@@ -162,6 +165,8 @@ const App = () => {
                     selectedId={selectedId}
                     checkpointIndex={checkpointIndex}
                     hour={forecastHour}
+                    rankedIds={result?.recommendation.ranked_route_ids}
+                    loadLb={result?.request.load_weight_lb ?? 0}
                     onSelectRoute={chooseRoute}
                     onSelectCheckpoint={chooseCheckpoint}
                   />
@@ -184,7 +189,7 @@ const App = () => {
                 <div className="forecast-heading">
                   <div className="flex items-center gap-2">
                     <Icon name="layers" size={19} className="text-steel" />
-                    <h3>Weather heatmap</h3>
+                    <h3>Forecast heatmap</h3>
                   </div>
                   <span className="count-pill">
                     {result ? `+ ${forecastHour}h` : '0–48h'}
@@ -212,20 +217,72 @@ const App = () => {
                   <span>+48h</span>
                 </div>
                 <div className="heat-legend">
-                  <span>Lower risk</span>
+                  <span>Lower intensity</span>
                   <span className="heat-gradient" />
-                  <span>Higher risk</span>
+                  <span>Higher intensity</span>
                 </div>
                 <p className="field-hint">
                   {forecastTime && result
-                    ? `Selected route · ${dateTime(forecastTime)}`
+                    ? `Forecast hour for all routes · ${dateTime(forecastTime)}`
                     : 'Available after a route assessment.'}
                 </p>
-                {missingForecasts > 0 && (
+                <div className="map-legend" aria-label="Map legend">
+                  <div className="map-legend-row">
+                    <strong>Route lines</strong>
+                    {result ? (
+                      result.recommendation.ranked_route_ids.map((id, rank) => {
+                        const index = result.routes.findIndex(
+                          ({ route }) => route.id === id,
+                        )
+                        if (index < 0) return null
+                        return (
+                          <span key={id}>
+                            <i
+                              className="map-legend-line"
+                              style={{
+                                backgroundColor:
+                                  routeColors[index % routeColors.length],
+                              }}
+                              aria-hidden="true"
+                            />{' '}
+                            Route {rank + 1}
+                          </span>
+                        )
+                      })
+                    ) : (
+                      <span>Each route has its own color.</span>
+                    )}
+                  </div>
+                  <div className="map-legend-row">
+                    <strong>Checkpoint risk at arrival</strong>
+                    {riskScale.map((risk) => (
+                      <span key={risk}>
+                        <i
+                          className="map-legend-dot"
+                          style={{ backgroundColor: riskColors[risk] }}
+                          aria-hidden="true"
+                        />{' '}
+                        {riskLabel(risk)}
+                      </span>
+                    ))}
+                    <span>
+                      <i
+                        className="map-legend-dot"
+                        style={{ backgroundColor: '#76838c' }}
+                        aria-hidden="true"
+                      />{' '}
+                      Unknown
+                    </span>
+                  </div>
+                  <p className="field-hint">
+                    The heatmap shows one forecast hour across all routes. Dots
+                    show arrival risk on the selected route. In Inspect mode,
+                    hover or tap a route or checkpoint for details.
+                  </p>
+                </div>
+                {missingForecasts && (
                   <p className="field-hint" role="status">
-                    Outer rings mark {missingForecasts} of{' '}
-                    {selected?.checkpoints.length} checkpoints with missing
-                    weather for this hour. Inner colors show arrival risk.
+                    Rings mark locations with missing weather for this hour.
                   </p>
                 )}
               </div>
