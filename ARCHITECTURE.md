@@ -164,6 +164,7 @@ Apply these load modifiers:
 The requirements do not define whether any No Travel checkpoint disqualifies a route or how No Travel miles participate in ranking. Adopt an explicit conservative rule: a route with any estimated No Travel coverage is marked “Avoid / No Travel” and cannot be the recommended route when at least one route has zero No Travel miles. Among routes with the same travelability status, preserve the specified lexicographic order: fewest Severe miles, fewest High miles, lowest distance-weighted average risk, then shortest travel time. For deterministic average risk, use Low=0, Moderate=1, High=2, Severe=3, No Travel=4 weighted by represented miles. Document this as a project interpretation, not a direct quotation of a requirement. If all routes contain No Travel risk, report that none is recommendable; show their ordered risks for comparison without presenting one as safe.
 
 Unknown weather must be visible and excluded from Low classification. A route with incomplete forecast coverage is marked incomplete and is not eligible to be presented as the safest fully assessed route. If no route is fully covered, explain the missing time/coverage and do not claim a best safe route.
+If a measured condition reaches No Travel, preserve that warning even when another condition is missing. The affected route remains incomplete. The heatmap marks gaps for the selected forecast hour separately from the checkpoint colors for estimated arrival times.
 
 ## Deployment
 

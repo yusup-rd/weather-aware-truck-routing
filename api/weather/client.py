@@ -1,12 +1,11 @@
 """Fetch hourly forecasts for the unique route checkpoints in bounded batches."""
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, time, timedelta, timezone
 
-from assessment.contracts import Coordinate, Forecast, aware_time
-from core.http_client import ProviderFailure, request_json
-from assessment.contracts import ErrorCode
+from assessment.contracts import Coordinate, ErrorCode, Forecast, aware_time
+from core.http_client import ProviderFailure, remaining, request_json
 from core.provider_data import ProviderDataError, array_value
 from .open_meteo import normalize_forecast
 
@@ -20,9 +19,9 @@ def fetch_forecasts(
     end_at: datetime,
     *,
     deadline: float,
-) -> dict[Coordinate, Forecast]:
+) -> tuple[dict[Coordinate, Forecast], tuple[ErrorCode, ...]]:
     if not coordinates:
-        return {}
+        return {}, ()
     now = datetime.now(timezone.utc)
     today = datetime.combine(now.date(), time.min, timezone.utc)
     last_hour = today + timedelta(days=16, hours=-1)
@@ -32,7 +31,7 @@ def fetch_forecasts(
         end = end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     end = min(end, last_hour)
     if start > end:
-        return {}
+        return {}, ()
 
     def fetch_batch(batch: Sequence[Coordinate]) -> dict[Coordinate, Forecast]:
         payload = request_json(
@@ -62,8 +61,14 @@ def fetch_forecasts(
     batches = [coordinates[i:i + BATCH_SIZE] for i in range(0, len(coordinates), BATCH_SIZE)]
     forecasts: dict[Coordinate, Forecast] = {}
     failures: list[ProviderFailure] = []
-    with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(batches))) as executor:
+    executor = ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(batches)))
+    try:
         futures = [executor.submit(fetch_batch, batch) for batch in batches]
+        _, pending = wait(futures, timeout=remaining(deadline))
+        if pending:
+            raise ProviderFailure(
+                ErrorCode.PROVIDER_TIMEOUT, "The forecast request timed out. Try again.", 504
+            )
         for future in futures:
             try:
                 forecasts.update(future.result())
@@ -75,7 +80,9 @@ def fetch_forecasts(
                 ):
                     raise
                 failures.append(exc)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
     if failures and not forecasts:
         raise failures[0]
     # Missing batches remain absent so their checkpoints are classified as unknown.
-    return forecasts
+    return forecasts, tuple(dict.fromkeys(failure.error.code for failure in failures))
