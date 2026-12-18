@@ -18,6 +18,7 @@ const App = () => {
   const [submitted, setSubmitted] = useState<AssessmentRequest | null>(null)
   const {
     selectedRouteId,
+    selectionAssessment,
     selectedCheckpoint,
     forecastHour,
     selectRoute,
@@ -36,12 +37,40 @@ const App = () => {
     staleTime: 60_000,
   })
   const result = assessment.data
-  const selectedId =
-    selectedRouteId ??
-    result?.recommendation.recommended_route_id ??
-    result?.recommendation.ranked_route_ids[0] ??
-    null
-  const selected = result?.routes.find((item) => item.route.id === selectedId)
+  const retainedRoute =
+    selectionAssessment === result?.generated_at
+      ? result?.routes.find((item) => item.route.id === selectedRouteId)
+      : undefined
+  const selected =
+    retainedRoute ??
+    [
+      result?.recommendation.recommended_route_id,
+      ...(result?.recommendation.ranked_route_ids ?? []),
+    ]
+      .map((id) => result?.routes.find((item) => item.route.id === id))
+      .find((route) => route !== undefined) ??
+    result?.routes[0]
+  const selectedId = selected?.route.id ?? null
+  const checkpointIndex = retainedRoute
+    ? Math.max(
+        0,
+        Math.min(selectedCheckpoint, retainedRoute.checkpoints.length - 1),
+      )
+    : 0
+  const chooseRoute = (id: string) => {
+    if (result?.routes.some((item) => item.route.id === id))
+      selectRoute(id, result.generated_at)
+  }
+  const chooseCheckpoint = (index: number) => {
+    if (result && selected && selected.checkpoints[index])
+      selectCheckpoint(index, selected.route.id, result.generated_at)
+  }
+  const refreshFailed = assessment.isError && !!result
+  const missingForecasts =
+    selected?.checkpoints.filter(({ hourly_weather }) => {
+      const risk = hourly_weather[forecastHour]?.risk
+      return !risk || [risk.wind, risk.rain, risk.snow].includes(null)
+    }).length ?? 0
   const pending = submitted !== null && assessment.isFetching
   const forecastTime = submitted
     ? new Date(
@@ -127,10 +156,10 @@ const App = () => {
                   <RouteMap
                     routes={result?.routes ?? []}
                     selectedId={selectedId}
-                    checkpointIndex={selectedCheckpoint}
+                    checkpointIndex={checkpointIndex}
                     hour={forecastHour}
-                    onSelectRoute={selectRoute}
-                    onSelectCheckpoint={selectCheckpoint}
+                    onSelectRoute={chooseRoute}
+                    onSelectCheckpoint={chooseCheckpoint}
                   />
                 </Suspense>
                 {!result && (
@@ -188,6 +217,13 @@ const App = () => {
                     ? `Selected route · ${dateTime(forecastTime)}`
                     : 'Available after a route assessment.'}
                 </p>
+                {missingForecasts > 0 && (
+                  <p className="field-hint" role="status">
+                    Outer rings mark {missingForecasts} of{' '}
+                    {selected?.checkpoints.length} checkpoints with missing
+                    weather for this hour. Inner colors show arrival risk.
+                  </p>
+                )}
               </div>
             </section>
           </div>
@@ -197,8 +233,17 @@ const App = () => {
             <div className="error-notice" role="alert">
               <Icon name="alert" size={21} className="shrink-0" />
               <div>
-                <strong>Assessment unavailable</strong>
+                <strong>
+                  {refreshFailed
+                    ? 'Assessment refresh failed'
+                    : 'Assessment unavailable'}
+                </strong>
                 <p>{assessment.error.message}</p>
+                {result && (
+                  <p>
+                    Showing the assessment from {dateTime(result.generated_at)}.
+                  </p>
+                )}
               </div>
               <button type="button" onClick={() => void assessment.refetch()}>
                 Retry
@@ -209,9 +254,10 @@ const App = () => {
             <RouteResults
               result={result}
               selected={selected}
-              checkpointIndex={selectedCheckpoint}
-              onSelectRoute={selectRoute}
-              onSelectCheckpoint={selectCheckpoint}
+              checkpointIndex={checkpointIndex}
+              refreshFailed={refreshFailed}
+              onSelectRoute={chooseRoute}
+              onSelectCheckpoint={chooseCheckpoint}
             />
           )}
         </div>

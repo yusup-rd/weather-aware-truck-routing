@@ -23,6 +23,7 @@ interface RouteResultsProps {
   result: AssessmentResponse
   selected: RouteAssessment | undefined
   checkpointIndex: number
+  refreshFailed: boolean
   onSelectRoute: (id: string) => void
   onSelectCheckpoint: (index: number) => void
 }
@@ -31,6 +32,7 @@ export const RouteResults = ({
   result,
   selected,
   checkpointIndex,
+  refreshFailed,
   onSelectRoute,
   onSelectCheckpoint,
 }: RouteResultsProps) => {
@@ -81,7 +83,9 @@ export const RouteResults = ({
                 )}
               </span>
               {recommended && (
-                <span className="recommended-label">Recommended</span>
+                <span className="recommended-label">
+                  {refreshFailed ? 'Previously recommended' : 'Recommended'}
+                </span>
               )}
               <span className="mt-3 block text-2xl font-semibold tracking-tight">
                 {duration(item.route.duration_seconds)}
@@ -123,7 +127,9 @@ export const RouteResults = ({
       <div className="notice">
         <Icon name="compass" size={21} className="shrink-0" />
         <div>
-          <strong>Recommendation</strong>
+          <strong>
+            {refreshFailed ? 'Previous recommendation' : 'Recommendation'}
+          </strong>
           <p>{result.recommendation.reason}</p>
         </div>
       </div>

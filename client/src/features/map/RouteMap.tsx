@@ -127,23 +127,25 @@ export const RouteMap = ({
   const heat = useMemo<FeatureCollection<Point>>(
     () => ({
       type: 'FeatureCollection',
-      features: (selected?.checkpoints ?? []).flatMap(
+      features: (selected?.checkpoints ?? []).map(
         ({ checkpoint, hourly_weather }) => {
-          const risk = hourly_weather[hour]?.risk.overall
-          if (!risk) return []
-          return [
-            {
-              type: 'Feature' as const,
-              properties: { weight: riskWeights[risk] },
-              geometry: {
-                type: 'Point' as const,
-                coordinates: [
-                  checkpoint.coordinate.longitude,
-                  checkpoint.coordinate.latitude,
-                ],
-              },
+          const risk = hourly_weather[hour]?.risk
+          const overall = risk?.overall
+          return {
+            type: 'Feature' as const,
+            properties: {
+              weight: overall ? riskWeights[overall] : 0,
+              missing:
+                !risk || [risk.wind, risk.rain, risk.snow].includes(null),
             },
-          ]
+            geometry: {
+              type: 'Point' as const,
+              coordinates: [
+                checkpoint.coordinate.longitude,
+                checkpoint.coordinate.latitude,
+              ],
+            },
+          }
         },
       ),
     }),
@@ -192,6 +194,7 @@ export const RouteMap = ({
         id: 'weather-heat',
         type: 'heatmap',
         source: 'weather',
+        filter: ['>', ['get', 'weight'], 0],
         paint: {
           'heatmap-weight': ['get', 'weight'],
           'heatmap-radius': [
@@ -243,6 +246,18 @@ export const RouteMap = ({
           'line-color': ['get', 'color'],
           'line-width': ['case', ['get', 'selected'], 5, 3],
           'line-opacity': ['case', ['get', 'selected'], 1, 0.7],
+        },
+      })
+      instance.addLayer({
+        id: 'weather-missing',
+        type: 'circle',
+        source: 'weather',
+        filter: ['==', ['get', 'missing'], true],
+        paint: {
+          'circle-radius': 11,
+          'circle-color': 'transparent',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#435c74',
         },
       })
       instance.addLayer({
