@@ -35,6 +35,10 @@ const App = () => {
     enabled: submitted !== null,
     retry: false,
     staleTime: 60_000,
+    // A replacement assessment can assign the same route IDs to different paths.
+    // Keep the displayed assessment stable while the user is inspecting it.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const result = assessment.data
   const retainedRoute =
