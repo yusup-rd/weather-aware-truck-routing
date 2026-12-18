@@ -179,6 +179,9 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
           </p>
         </fieldset>
         <div className="trip-actions">
+          <p role="status" aria-live="polite" className="sr-only">
+            {pending ? 'Assessing routes…' : ''}
+          </p>
           <button
             type="submit"
             className="primary-button"
