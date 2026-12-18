@@ -154,7 +154,7 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
             </p>
           )}
         </div>
-        <fieldset>
+        <fieldset aria-describedby="checkpoint-spacing-hint">
           <legend className="field-label">Checkpoint spacing</legend>
           <div className="segmented">
             {([10, 25, 50] as const).map((option) => (
@@ -174,6 +174,9 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
               </label>
             ))}
           </div>
+          <p id="checkpoint-spacing-hint" className="field-hint">
+            Sets how often we check the forecast along each route.
+          </p>
         </fieldset>
         <div className="trip-actions">
           <button

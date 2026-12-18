@@ -176,7 +176,9 @@ input {
 }
 .trip-form {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  justify-content: space-between;
   gap: 13px;
 }
 .workspace-grid > aside {
@@ -188,11 +190,9 @@ input {
   display: flex;
   flex-direction: column;
 }
-.trip-form {
-  flex: 1;
-}
 .trip-actions {
-  margin-top: auto;
+  border-top: 1px solid #dce5e7;
+  padding-top: 13px;
 }
 .trip-actions .primary-button {
   width: 100%;
