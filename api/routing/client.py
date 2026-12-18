@@ -35,7 +35,7 @@ def truck_routes(request: AssessmentRequest, *, deadline: float) -> tuple[Route,
             "key": api_key(),
             "travelMode": "truck",
             "maxAlternatives": "2",
-            "routeRepresentation": "polyline",
+            "routeRepresentation": "encodedPolyline",
             "departAt": departure.replace("+00:00", "Z"),
         },
     )
