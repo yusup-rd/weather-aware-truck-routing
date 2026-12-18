@@ -68,31 +68,31 @@ export const RouteResults = ({
               aria-pressed={active}
               className={`route-card ${active ? 'route-card-active' : ''}`}
             >
-              <span className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold">
-                  <span
-                    className="route-dot"
-                    style={{
-                      backgroundColor: routeColors[index % routeColors.length],
-                    }}
-                  />
-                  Route {rank + 1}
+              <span className="route-card-header">
+                <span
+                  className="route-card-icon"
+                  style={{ color: routeColors[index % routeColors.length] }}
+                >
+                  <Icon name="route" size={18} />
                 </span>
-                {active && (
-                  <Icon name="check" size={17} className="text-steel" />
-                )}
-              </span>
-              {recommended && (
-                <span className="recommended-label">
-                  {refreshFailed ? 'Previously recommended' : 'Recommended'}
+                <span className="font-semibold">Route {rank + 1}</span>
+                <span className="route-card-selection" aria-hidden="true">
+                  {active && <Icon name="check" size={14} />}
                 </span>
-              )}
-              <span className="mt-3 block text-2xl font-semibold tracking-tight">
-                {duration(item.route.duration_seconds)}
               </span>
-              <span className="block text-sm text-muted">
-                {miles(item.route.distance_miles)} · ETA{' '}
-                {dateTime(item.estimated_arrival_at)}
+              <span className="route-card-trip">
+                <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <strong className="route-card-duration">
+                    {duration(item.route.duration_seconds)}
+                  </strong>
+                  <span className="text-sm text-muted">
+                    {miles(item.route.distance_miles)}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 text-sm text-muted">
+                  <Icon name="clock" size={15} className="shrink-0" />
+                  <span>ETA {dateTime(item.estimated_arrival_at)}</span>
+                </span>
               </span>
               <span className="route-metrics">
                 <span>
@@ -110,14 +110,25 @@ export const RouteResults = ({
                   </strong>
                 </span>
               </span>
-              {item.summary.avoid && (
-                <span className="mt-2 text-sm font-semibold text-red-800">
-                  No travel coverage
-                </span>
-              )}
-              {!item.summary.complete && (
-                <span className="mt-2 text-sm font-semibold text-muted">
-                  Forecast incomplete
+              {(recommended ||
+                item.summary.avoid ||
+                !item.summary.complete) && (
+                <span className="route-card-status">
+                  {item.summary.avoid && (
+                    <span className="route-status-warning">
+                      <Icon name="alert" size={15} /> No Travel coverage
+                    </span>
+                  )}
+                  {!item.summary.complete && (
+                    <span className="route-status-incomplete">
+                      <Icon name="cloud" size={15} /> Forecast incomplete
+                    </span>
+                  )}
+                  {recommended && (
+                    <span className="recommended-label">
+                      {refreshFailed ? 'Previously recommended' : 'Recommended'}
+                    </span>
+                  )}
                 </span>
               )}
             </button>
