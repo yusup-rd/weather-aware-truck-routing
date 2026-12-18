@@ -1,88 +1,72 @@
 # Weather-Aware Truck Routing
 
-Weather-aware truck routing monorepo. The React client lives in `client/`; the Django REST API lives in `api/`.
+Compare truck routes by the weather a driver is expected to encounter along the trip. Enter an origin, destination, departure time, and load weight to see route risks, estimated arrival times, and a recommendation.
 
-## Requirements
+## Run locally
 
-- Node.js 20.19+ or 22.12+ (Node 24 is also suitable for current Vite).
-- npm, included with Node.js.
-- Python 3.12+.
+You’ll need Python 3.12+, Node.js 22.12+ (or Node.js 20.19+ on the 20.x line), npm, and a TomTom API key with **Routing API** and **Places Search API** access. Open-Meteo and OpenFreeMap require no keys for this setup.
 
-## Client
+### Start the Django API
 
-From the repository root:
+From the repository root, create a virtual environment and activate it.
 
-```powershell
-npm --prefix client install
-npm --prefix client run dev
-```
-
-The Vite client is available at `http://localhost:5173`.
-
-For local configuration, copy `client/.env.example` to `client/.env.local`. The client only needs `VITE_API_BASE_URL`; Vite loads this file automatically. Do not add TomTom or other provider credentials to the client environment.
-
-To format the client with Prettier and Tailwind class sorting, run `npm --prefix client run format`. Use `npm --prefix client run format:check` to check formatting.
-
-## API
-
-Create a Python virtual environment and install the API requirements:
-
-```powershell
+```sh
 python -m venv api/.venv
-api/.venv/Scripts/Activate.ps1
-python -m pip install -r api/requirements.txt
-Copy-Item api/.env.example api/.env
 ```
 
-Fill `TOMTOM_API_KEY` in `api/.env` for TomTom Routing and Places Search. `python-dotenv` loads `api/.env` for local development; environment variables set by Render take precedence in deployment. Open-Meteo's public forecast endpoint and OpenFreeMap tiles do not require keys. Keep `DJANGO_DEBUG=true` locally (the local-only development key is used when no secret is supplied), then start Django:
+- macOS and Linux use `source api/.venv/bin/activate`.
+- Windows PowerShell uses `.\api\.venv\Scripts\Activate.ps1`.
 
-```powershell
+Copy [api/.env.example](api/.env.example) to `api/.env` and set `TOMTOM_API_KEY`. The template enables local debug mode.
+
+```sh
+python -m pip install -r api/requirements.txt
 python api/manage.py runserver
 ```
 
-If Windows reserves port 8000, use an available port such as 8088. Start the
-API and client in separate PowerShell terminals with matching URLs.
+The API health endpoint is at [localhost:8000/api/v1/health/](http://localhost:8000/api/v1/health/).
 
-```powershell
-python api/manage.py runserver 127.0.0.1:8088
+### Start the React client
+
+In a second terminal at the repository root, copy [client/.env.example](client/.env.example) to `client/.env.local`.
+
+```sh
+npm --prefix client ci
+npm --prefix client run dev
 ```
 
-```powershell
-$env:VITE_API_BASE_URL = "http://127.0.0.1:8088"
-npm --prefix client run dev -- --host 127.0.0.1
-```
+Open [localhost:5173](http://localhost:5173). If you run Django on a different port, set `VITE_API_BASE_URL` to match and restart Vite. Keep the TomTom key in the API environment.
 
-Open `http://127.0.0.1:5173`. If you change the API URL, restart Vite.
+## Try a trip
 
-The initial API scaffold exposes `GET http://localhost:8000/api/v1/health/`. Keep actual secrets in the ignored `.env` files; commit only the example templates.
+Select **Denver, CO, USA** and **Salt Lake City, UT, USA** from the place suggestions. Use an upcoming departure time, **35,000 lb** and **25 mi** spacing. Click **Assess routes**, select a route, and use **Inspect** on the map or select a row in the checkpoint table. Route counts and risks depend on the providers' results.
 
-The API also exposes `POST /api/v1/places/search/` and
-`POST /api/v1/route-assessments/`. Both accept JSON. Place search requires a
-UUID `session_id` reused for the same input interaction, a `query`, and an
-optional `mode` of `suggest` or `discover` (the default). Results contain
-identifiers, types, titles and subtitles. Send the selected identifier, type
-and session ID to `POST /api/v1/places/resolve/` as `identifier`,
-`place_type` and `session_id` to obtain coordinates.
+## How it works
 
-An assessment request from PowerShell can be made with
+1. **Find truck routes.** Django resolves places and asks TomTom for a primary route and up to two alternatives. The app shows the routes TomTom returns.
+2. **Estimate weather at arrival.** The API places checkpoints every 10, 25, or 50 miles, including both endpoints. It estimates arrival times from distance and looks up the nearest hourly wind, rain, and snowfall forecast. Missing coverage is shown as **Unknown**.
+3. **Compare risk.** The API applies the weather thresholds and load-based wind rules. It ranks routes with complete weather and no **No Travel** segments by fewest Severe miles, fewest High-risk miles, lowest distance-weighted average risk, then shortest travel time.
 
-```powershell
-$body = @{
-  origin = @{ latitude = 40.7128; longitude = -74.006 }
-  destination = @{ latitude = 41.8781; longitude = -87.6298 }
-  departure_at = (Get-Date).ToUniversalTime().ToString("o")
-  load_weight_lb = 35000
-  checkpoint_interval_miles = 25
-} | ConvertTo-Json -Depth 4
-Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/route-assessments/ -ContentType application/json -Body $body
-```
+Map **dots** show risk at each checkpoint's estimated arrival time on the selected route. The **heatmap** uses one shared forecast hour across all routes, from departure through `+48h`. Moving the slider updates the heatmap while the arrival-risk dots stay tied to their ETAs.
 
-The response includes route geometry, checkpoint arrival weather, hourly
-weather for the heatmap, risk summaries, and a recommendation. Errors use an
-`error` object with `code`, `message`, and optional `details`. Provider
-coverage gaps remain unknown. The API limits each assessment to 400 unique
-checkpoints and requests a larger interval or shorter trip when needed.
+## Project structure
 
-For Render, install `api/requirements-render.txt`, set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `TOMTOM_API_KEY`, leave `DJANGO_DEBUG=false`, and run `gunicorn config.wsgi:application --timeout 60` with the service root set to `api/`. For Vercel, set `VITE_API_BASE_URL` to the deployed Render API URL.
+| Directory | Role |
+| --- | --- |
+| [`client/`](client/) | React, TypeScript, Vite, Tailwind CSS, and MapLibre GL JS with OpenFreeMap tiles |
+| [`api/`](api/) | Django REST Framework, TomTom and Open-Meteo adapters, checkpoint calculations, and route ranking |
 
-See [PLAN.md](PLAN.md) and [ARCHITECTURE.md](ARCHITECTURE.md) for product scope and system design.
+The assessment API is stateless and needs no database setup.
+
+## Deployment
+
+Deploy `client/` to Vercel as a Vite app and set `VITE_API_BASE_URL` to the Render API URL. Deploy `api/` as a Python web service on Render with these commands.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `python -m pip install -r requirements-render.txt` |
+| Start command | `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --timeout 60` |
+
+Set `DJANGO_DEBUG=false`, generate a `DJANGO_SECRET_KEY`, and add `TOMTOM_API_KEY` on Render. Set `DJANGO_ALLOWED_HOSTS` to the API hostname and `CORS_ALLOWED_ORIGINS` to the full frontend origin, including `https://`. The first request after a Render Free idle period may take longer while the API starts.
+
+See [Architecture](ARCHITECTURE.md) for the API contract, risk thresholds, and implementation details.

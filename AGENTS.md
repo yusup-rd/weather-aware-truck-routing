@@ -1,6 +1,6 @@
 # Project Agent Instructions
 
-These instructions apply throughout this repository. The project's functional requirements and acceptance criteria define the product scope. Use [PLAN.md](PLAN.md) for scope, sequencing, and acceptance criteria and [ARCHITECTURE.md](ARCHITECTURE.md) for technical decisions and interpretation of ambiguous rules.
+These instructions apply throughout the repository. See [PLAN.md](PLAN.md) for scope and delivery, [ARCHITECTURE.md](ARCHITECTURE.md) for technical contracts and risk rules, and [README.md](README.md) for setup.
 
 ## Scope and product judgment
 
@@ -38,20 +38,7 @@ These instructions apply throughout this repository. The project's functional re
 
 ## Frontend organization
 
-Manage the client with npm from `client/`. Keep Python dependencies and deployment requirements under `api/`. Use a small Vite-friendly structure that reflects actual consumers, for example:
-
-```text
-client/src/
-  app/                 # App shell and providers
-  components/          # shared UI, map and layout
-  features/            # trip form, routes, forecast
-  hooks/                # feature hooks
-  lib/                  # API client, query setup, formatters
-  stores/               # ephemeral Zustand state only
-  types/                # shared frontend contracts when useful
-```
-
-Avoid creating empty or speculative folders. Keep trip-domain behavior with the feature that owns it. Keep API client/query keys centralized and use shared contracts only when they materially reduce drift.
+Manage the client with npm from `client/`. Keep Python dependencies in `api/`. In `client/src/`, keep feature behavior in `features/`, reusable UI in `components/`, and shared API code and formatting in `lib/`. Keep shared contracts in `types/` and workspace state in `stores/`.
 
 ## Tailwind and UI
 
@@ -73,21 +60,15 @@ Avoid creating empty or speculative folders. Keep trip-domain behavior with the 
 
 ## Weather, risk, and routing correctness
 
-- Keep canonical calculations in the backend and document all threshold comparisons in normalized units. Test exact boundaries and strict `>` load modifiers when implementation/testing is requested.
 - Use payload weight only for the project's load rules unless the routing provider parameter semantics are verified to match it. Do not describe the route as fully truck-compliant based on an ambiguous weight value.
-- Checkpoint coordinates are interpolated by cumulative route distance and ETAs by route duration. Mark proportional ETA as estimated if segment timing is unavailable.
-- Use route-mile coverage weights for Severe/High miles and average risk, not checkpoint counts. Make endpoint and interval behavior explicit.
-- Treat missing, stale, or out-of-coverage weather as unknown. Do not classify unknown as Low or recommend an incompletely assessed route as the safest fully covered option.
-- Apply the conservative No Travel rule and ranking interpretation documented in ARCHITECTURE.md unless the user or a project requirement clarification changes it.
-- Ask upstream providers for three real routes but gracefully show fewer if alternatives are unavailable.
+- Follow the checkpoint, forecast coverage, route-mile weighting, and recommendation contracts in [ARCHITECTURE.md](ARCHITECTURE.md). Verify exact threshold boundaries and strict `>` load modifiers when testing is requested.
 
 ## Privacy, licenses, and deployment
 
-- Do not add user accounts, saved routes, trip history, or persistence. Avoid logging submitted origins, destinations, and payload weight.
+- Avoid logging submitted origins, destinations, and payload weight.
 - Keep TomTom credentials server-side. Restrict CORS, set production Django settings correctly, and use HTTPS.
 - Keep provider attribution and license notices required by TomTom, weather, map tiles, and project dependencies. Show basemap attribution in the map control.
 - Render Free services can sleep and have ephemeral local files; the application must not depend on local persistent storage. Do not add keep-alive pingers.
-- Surface upstream provider errors clearly and keep credentials out of client code, logs, and committed files.
 
 ## Formatting and verification
 
