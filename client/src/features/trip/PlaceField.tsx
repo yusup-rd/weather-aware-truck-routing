@@ -99,6 +99,7 @@ export const PlaceField = ({
   }
 
   const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       setOpen(false)
       setActive(-1)
@@ -111,7 +112,8 @@ export const PlaceField = ({
     } else if (event.key === 'Enter' && !value) {
       event.preventDefault()
       if (resolving) return
-      if (show && active >= 0 && places[active]) void choose(places[active])
+      const option = show ? (places[active] ?? places[0]) : undefined
+      if (option) void choose(option)
       else if (text.trim().length >= 2) {
         setOpen(true)
         setMode('discover')
