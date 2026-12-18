@@ -203,8 +203,8 @@ export const RouteMap = ({
         zoom: 3.2,
       })
     } catch {
-      setFailed(true)
-      return
+      const failureFrame = window.requestAnimationFrame(() => setFailed(true))
+      return () => window.cancelAnimationFrame(failureFrame)
     }
     map.current = instance
     const observer = new ResizeObserver(() => {

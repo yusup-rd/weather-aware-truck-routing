@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { TooltipDetails } from '../types/tooltip'
 import { TooltipContent } from './TooltipContent'
@@ -33,7 +33,7 @@ export const InfoTip = ({
   details,
 }: InfoTipProps) => {
   const [open, setOpen] = useState(false)
-  const arrowRef = useRef<SVGSVGElement>(null)
+  const [arrowElement, setArrowElement] = useState<SVGSVGElement | null>(null)
   const { refs, floatingStyles, context, isPositioned, middlewareData } =
     useFloating({
       open,
@@ -44,7 +44,7 @@ export const InfoTip = ({
         offset(9),
         flip({ padding: 12 }),
         shift({ padding: 12 }),
-        arrow({ element: arrowRef }),
+        arrow({ element: arrowElement }),
         hide(),
       ],
       whileElementsMounted: autoUpdate,
@@ -91,7 +91,7 @@ export const InfoTip = ({
             {...getFloatingProps()}
           >
             <FloatingArrow
-              ref={arrowRef}
+              ref={setArrowElement}
               context={context}
               className="info-tooltip-arrow"
             />
