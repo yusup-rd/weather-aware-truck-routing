@@ -214,6 +214,7 @@ export const PlaceField = ({
             <button
               type="button"
               className="menu-search"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 setMode('discover')
                 setActive(-1)

@@ -113,11 +113,16 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
                 setErrors((e) => ({ ...e, departure: '' }))
               }}
               aria-invalid={Boolean(errors.departure)}
+              aria-describedby={
+                errors.departure ? 'departure-error' : undefined
+              }
             />
           </div>
           <p className="field-hint">Local time · {timezone}</p>
           {errors.departure && (
-            <p className="text-xs text-red-800">{errors.departure}</p>
+            <p id="departure-error" className="text-xs text-red-800">
+              {errors.departure}
+            </p>
           )}
         </div>
         <div>
@@ -138,11 +143,14 @@ export const TripForm = ({ onSubmit, pending }: TripFormProps) => {
                 setErrors((e) => ({ ...e, weight: '' }))
               }}
               aria-invalid={Boolean(errors.weight)}
+              aria-describedby={errors.weight ? 'weight-error' : undefined}
             />
             <span className="text-sm text-muted">lb</span>
           </div>
           {errors.weight && (
-            <p className="text-xs text-red-800">{errors.weight}</p>
+            <p id="weight-error" className="text-xs text-red-800">
+              {errors.weight}
+            </p>
           )}
         </div>
         <fieldset>
