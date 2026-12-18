@@ -42,7 +42,7 @@ def truck_routes(request: AssessmentRequest, *, deadline: float) -> tuple[Route,
     routes = normalize_routes(payload)
     if not routes:
         raise ProviderFailure(ErrorCode.NO_ROUTE, "No truck route was found.", 404)
-    return routes[:3]
+    return routes
 
 
 def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -> list[dict]:
@@ -64,9 +64,7 @@ def search_places(query: str, session_id: UUID, mode: str, *, deadline: float) -
     for raw in results:
         result = object_value(raw, "place")
         place_type = result.get("type")
-        if not isinstance(place_type, str):
-            raise ProviderDataError("Invalid place type.")
-        if place_type not in PLACE_TYPES:
+        if not isinstance(place_type, str) or place_type not in PLACE_TYPES:
             continue
         title = result.get("title")
         identifier = result.get("id")
