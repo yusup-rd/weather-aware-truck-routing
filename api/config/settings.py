@@ -139,6 +139,11 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 REST_FRAMEWORK = {
+    'EXCEPTION_HANDLER': 'core.api.api_exception_handler',
+    'DEFAULT_THROTTLE_RATES': {
+        'places': '60/min',
+        'assessments': '6/min',
+    },
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
     ],
