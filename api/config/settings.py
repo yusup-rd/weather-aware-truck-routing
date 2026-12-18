@@ -24,6 +24,19 @@ load_dotenv(BASE_DIR / '.env')
 # SECURITY WARNING: keep the secret key used in production secret!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'false').lower() == 'true'
 
+SECURE_SSL_REDIRECT = not DEBUG
+SECURE_HSTS_SECONDS = 3600 if not DEBUG else 0
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+
+if not DEBUG:
+    # Keep HSTS host-only and opt out of browser preloading.
+    SILENCED_SYSTEM_CHECKS = ['security.W005', 'security.W021']
+
+if not DEBUG and os.environ.get('RENDER') == 'true':
+    # Render terminates TLS before forwarding requests to Django.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
     if not DEBUG:
