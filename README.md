@@ -40,13 +40,29 @@ Fill `TOMTOM_API_KEY` in `api/.env` for TomTom Routing and Places Search. `pytho
 python api/manage.py runserver
 ```
 
+If Windows reserves port 8000, use an available port such as 8088. Start the
+API and client in separate PowerShell terminals with matching URLs.
+
+```powershell
+python api/manage.py runserver 127.0.0.1:8088
+```
+
+```powershell
+$env:VITE_API_BASE_URL = "http://127.0.0.1:8088"
+npm --prefix client run dev -- --host 127.0.0.1
+```
+
+Open `http://127.0.0.1:5173`. If you change the API URL, restart Vite.
+
 The initial API scaffold exposes `GET http://localhost:8000/api/v1/health/`. Keep actual secrets in the ignored `.env` files; commit only the example templates.
 
 The API also exposes `POST /api/v1/places/search/` and
 `POST /api/v1/route-assessments/`. Both accept JSON. Place search requires a
 UUID `session_id` reused for the same input interaction, a `query`, and an
 optional `mode` of `suggest` or `discover` (the default). Results contain
-titles, subtitles and coordinates. Use discover to resolve a full query.
+identifiers, types, titles and subtitles. Send the selected identifier, type
+and session ID to `POST /api/v1/places/resolve/` as `identifier`,
+`place_type` and `session_id` to obtain coordinates.
 
 An assessment request from PowerShell can be made with
 

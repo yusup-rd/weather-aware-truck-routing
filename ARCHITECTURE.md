@@ -115,7 +115,10 @@ requested checkpoint coordinates. `routing.tomtom` and `weather.open_meteo`
 normalize provider responses without making HTTP requests. The assessment endpoint
 at `POST /api/v1/route-assessments/` orchestrates routing and forecast requests.
 `POST /api/v1/places/search/` accepts a query, UUID session ID and suggest or
-discover mode, returning normalized place labels and coordinates.
+discover mode, returning normalized place labels and identifiers. The client
+passes the selected identifier, type and session ID to
+`POST /api/v1/places/resolve/` to retrieve coordinates. Suggestions are
+debounced by 450 ms.
 
 Provider reads use bounded timeouts and a shared 40-second request deadline.
 Transient GET failures may be retried once. Search uses POST and is not retried.
