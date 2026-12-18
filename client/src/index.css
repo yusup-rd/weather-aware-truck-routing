@@ -1018,6 +1018,8 @@ details[open] > .disclosure-summary > svg {
 
 .map-inspection .info-tooltip-content {
   max-height: 75dvh;
+  pointer-events: auto;
+  overscroll-behavior: contain;
 }
 
 @container (width < 31rem) {

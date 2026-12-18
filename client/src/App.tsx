@@ -161,6 +161,7 @@ const App = () => {
                   }
                 >
                   <RouteMap
+                    assessmentId={result?.generated_at ?? null}
                     routes={result?.routes ?? []}
                     selectedId={selectedId}
                     checkpointIndex={checkpointIndex}

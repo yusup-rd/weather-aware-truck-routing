@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { Ref } from 'react'
 import type { TooltipDetails } from '../../types/tooltip'
 import { TooltipContent } from '../../components/TooltipContent'
 import {
@@ -17,6 +18,8 @@ interface MapInspectionTipProps {
   x: number
   y: number
   details: TooltipDetails
+  contentRef: Ref<HTMLDivElement>
+  onPointerLeave: () => void
 }
 
 export const MapInspectionTip = ({
@@ -24,6 +27,8 @@ export const MapInspectionTip = ({
   x,
   y,
   details,
+  contentRef,
+  onPointerLeave,
 }: MapInspectionTipProps) => {
   const [arrowElement, setArrowElement] = useState<SVGSVGElement | null>(null)
   const reference = useMemo(
@@ -43,7 +48,7 @@ export const MapInspectionTip = ({
     middleware: [
       offset(12),
       flip({ padding: 12 }),
-      shift({ padding: 12 }),
+      shift({ padding: 12, crossAxis: true }),
       arrow({ element: arrowElement }),
     ],
     whileElementsMounted: autoUpdate,
@@ -69,7 +74,11 @@ export const MapInspectionTip = ({
           context={context}
           className="info-tooltip-arrow"
         />
-        <div className="info-tooltip-content">
+        <div
+          ref={contentRef}
+          className="info-tooltip-content"
+          onPointerLeave={onPointerLeave}
+        >
           <TooltipContent details={details} />
         </div>
       </div>

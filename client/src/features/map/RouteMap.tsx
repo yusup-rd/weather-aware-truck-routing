@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl'
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl'
 import type { FeatureCollection, LineString, Point } from 'geojson'
@@ -39,6 +39,7 @@ const riskWeights: Record<Risk, number> = {
 }
 
 interface RouteMapProps {
+  assessmentId: string | null
   routes: RouteAssessment[]
   selectedId: string | null
   checkpointIndex: number
@@ -50,6 +51,7 @@ interface RouteMapProps {
 }
 
 export const RouteMap = ({
+  assessmentId,
   routes,
   selectedId,
   checkpointIndex,
@@ -68,7 +70,9 @@ export const RouteMap = ({
   const [attempt, setAttempt] = useState(0)
   const [mode, setMode] = useState<'pan' | 'inspect'>('pan')
   const inspection = useRef(false)
+  const tipContent = useRef<HTMLDivElement>(null)
   const [mapTip, setMapTip] = useState<{
+    assessmentId: string
     anchor: HTMLCanvasElement
     x: number
     y: number
@@ -76,24 +80,30 @@ export const RouteMap = ({
     details: TooltipDetails
     route: RouteAssessment | undefined
     hour: number
+    pinned: boolean
   } | null>(null)
 
-  useEffect(() => {
-    callbacks.current = { onSelectRoute, onSelectCheckpoint }
-  }, [onSelectRoute, onSelectCheckpoint])
-
   const selected = routes.find((item) => item.route.id === selectedId)
-  const detail = useRef({ selected, hour, loadLb, rankedIds })
-  useEffect(() => {
-    detail.current = { selected, hour, loadLb, rankedIds }
-  }, [selected, hour, loadLb, rankedIds])
-  useEffect(() => {
+  const detail = useRef({ assessmentId, selected, hour, loadLb, rankedIds })
+  useLayoutEffect(() => {
+    callbacks.current = { onSelectRoute, onSelectCheckpoint }
+    detail.current = { assessmentId, selected, hour, loadLb, rankedIds }
     routesRef.current = routes
-  }, [routes])
+  }, [
+    assessmentId,
+    selected,
+    hour,
+    loadLb,
+    rankedIds,
+    routes,
+    onSelectRoute,
+    onSelectCheckpoint,
+  ])
   const lines = useMemo<
     FeatureCollection<
       LineString,
       {
+        assessmentId: string | null
         id: string
         color: string
         selected: boolean
@@ -108,6 +118,7 @@ export const RouteMap = ({
         .map(({ route }, index) => ({
           type: 'Feature' as const,
           properties: {
+            assessmentId,
             id: route.id,
             color: routeColors[index % routeColors.length],
             selected: route.id === selectedId,
@@ -124,7 +135,7 @@ export const RouteMap = ({
             Number(a.properties.selected) - Number(b.properties.selected),
         ),
     }),
-    [routes, selectedId, rankedIds],
+    [assessmentId, routes, selectedId, rankedIds],
   )
 
   const points = useMemo<FeatureCollection<Point>>(
@@ -134,6 +145,8 @@ export const RouteMap = ({
         ({ checkpoint, arrival_weather }, index) => ({
           type: 'Feature',
           properties: {
+            assessmentId,
+            routeId: selectedId,
             index,
             color: arrival_weather.risk.overall
               ? riskColors[arrival_weather.risk.overall]
@@ -149,7 +162,7 @@ export const RouteMap = ({
         }),
       ),
     }),
-    [selected],
+    [assessmentId, selected, selectedId],
   )
 
   const heat = useMemo<FeatureCollection<Point>>(() => {
@@ -165,6 +178,8 @@ export const RouteMap = ({
         features.push({
           type: 'Feature',
           properties: {
+            assessmentId,
+            hour,
             routeId: route.id,
             index,
             weight: risk?.overall ? riskWeights[risk.overall] : 0,
@@ -175,7 +190,7 @@ export const RouteMap = ({
       })
     }
     return { type: 'FeatureCollection', features }
-  }, [routes, hour])
+  }, [assessmentId, routes, hour])
 
   useEffect(() => {
     if (!container.current) return
@@ -314,22 +329,37 @@ export const RouteMap = ({
       const inspect = (event: MapMouseEvent, clicked: boolean) => {
         if (!inspection.current) return
 
-        const features = instance.queryRenderedFeatures(event.point, {
-          layers: ['checkpoint-dot', 'weather-inspect', 'route-line'],
-        })
-        const point = features.find(
-          (feature) => feature.layer.id === 'checkpoint-dot',
-        )
         const {
+          assessmentId: inspectedAssessment,
           selected: inspectedRoute,
           hour: inspectedHour,
           loadLb: inspectedLoad,
           rankedIds: inspectedRankedIds,
         } = detail.current
+        if (!inspectedAssessment) return
+
+        // A rendered tile can still contain features from the previous source update.
+        const features = instance
+          .queryRenderedFeatures(event.point, {
+            layers: ['checkpoint-dot', 'weather-inspect', 'route-line'],
+          })
+          .filter(
+            (feature) =>
+              feature.properties?.assessmentId === inspectedAssessment,
+          )
+        const point = features.find(
+          (feature) =>
+            feature.layer.id === 'checkpoint-dot' &&
+            feature.properties?.routeId === inspectedRoute?.route.id,
+        )
         let nearest: { route: RouteAssessment; index: number } | undefined
         let nearestDistance = Infinity
         for (const feature of features) {
-          if (feature.layer.id !== 'weather-inspect') continue
+          if (
+            feature.layer.id !== 'weather-inspect' ||
+            feature.properties?.hour !== inspectedHour
+          )
+            continue
           const index = feature.properties?.index
           const routeId = feature.properties?.routeId
           if (typeof index !== 'number' || typeof routeId !== 'string') continue
@@ -349,13 +379,18 @@ export const RouteMap = ({
         }
         const route =
           features.find((feature) => feature.layer.id === 'route-line') ??
-          instance.queryRenderedFeatures(
-            [
-              [event.point.x - 6, event.point.y - 6],
-              [event.point.x + 6, event.point.y + 6],
-            ],
-            { layers: ['route-line'] },
-          )[0]
+          instance
+            .queryRenderedFeatures(
+              [
+                [event.point.x - 6, event.point.y - 6],
+                [event.point.x + 6, event.point.y + 6],
+              ],
+              { layers: ['route-line'] },
+            )
+            .find(
+              (feature) =>
+                feature.properties?.assessmentId === inspectedAssessment,
+            )
         const pointIndex = point?.properties?.index
         const routeId = route?.properties?.id
         const clickedRoute =
@@ -374,6 +409,7 @@ export const RouteMap = ({
           typeof index === 'number'
             ? sampleRoute?.checkpoints[index]
             : undefined
+        const pinned = clicked && !!inspected && !clickedRoute
         let details: TooltipDetails | undefined
         let key = ''
         if (inspected && !clickedRoute) {
@@ -413,14 +449,16 @@ export const RouteMap = ({
           }
         }
         setMapTip((current) => {
-          if (!details) return null
-          if (
-            current?.key === key &&
+          const sameContext =
+            current?.assessmentId === inspectedAssessment &&
             current.route === tooltipRoute &&
             current.hour === inspectedHour
-          )
+          if (!clicked && sameContext && current.pinned) return current
+          if (!details) return null
+          if (sameContext && current.key === key && current.pinned === pinned)
             return current
           return {
+            assessmentId: inspectedAssessment,
             anchor: instance.getCanvas(),
             x: event.point.x,
             y: event.point.y,
@@ -428,6 +466,7 @@ export const RouteMap = ({
             details,
             route: tooltipRoute,
             hour: inspectedHour,
+            pinned,
           }
         })
       }
@@ -442,9 +481,15 @@ export const RouteMap = ({
           inspect(event, false)
         })
       })
-      instance.on('mouseout', () => {
+      instance.on('mouseout', (event) => {
         window.cancelAnimationFrame(hoverFrame)
-        setMapTip(null)
+        const nextTarget = event.originalEvent.relatedTarget
+        if (
+          nextTarget instanceof Node &&
+          tipContent.current?.contains(nextTarget)
+        )
+          return
+        setMapTip((current) => (current?.pinned ? current : null))
       })
       instance.on('movestart', () => setMapTip(null))
       setFailed(false)
@@ -525,7 +570,10 @@ export const RouteMap = ({
             <button
               type="button"
               aria-pressed={mode === 'pan'}
-              onClick={() => setMode('pan')}
+              onClick={() => {
+                setMapTip(null)
+                setMode('pan')
+              }}
             >
               <Icon name="pan" size={16} /> Pan
             </button>
@@ -562,6 +610,7 @@ export const RouteMap = ({
       {ready &&
         mode === 'inspect' &&
         mapTip &&
+        mapTip.assessmentId === assessmentId &&
         mapTip.route === selected &&
         mapTip.hour === hour && (
           <MapInspectionTip
@@ -569,6 +618,10 @@ export const RouteMap = ({
             x={mapTip.x}
             y={mapTip.y}
             details={mapTip.details}
+            contentRef={tipContent}
+            onPointerLeave={() =>
+              setMapTip((current) => (current?.pinned ? current : null))
+            }
           />
         )}
     </div>
